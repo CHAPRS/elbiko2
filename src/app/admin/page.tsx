@@ -37,6 +37,51 @@ interface BikeForm {
   serviceIntervalKm: string;
 }
 
+interface HistoryRent {
+  id: number;
+  status: string;
+  startDate: string;
+  endDate: string;
+  actualReturnDate: string | null;
+  totalPrice: string | number;
+  createdAt: string;
+  user: { id: number; name: string; phone: string };
+}
+
+interface HistoryService {
+  id: number;
+  kind: string;
+  title: string;
+  amount: string | number;
+  method: string | null;
+  category: string | null;
+  comment: string | null;
+  createdAt: string;
+}
+
+interface HistoryPart {
+  id: number;
+  qty: string | number;
+  price: string | number | null;
+  comment: string | null;
+  createdAt: string;
+  part: { id: number; name: string; unit: string };
+}
+
+interface BikeHistory {
+  bike: {
+    id: number;
+    name: string;
+    mileage: number | null;
+    lastServiceMileage: number | null;
+    serviceIntervalKm: number | null;
+  };
+  rents: HistoryRent[];
+  service: HistoryService[];
+  parts: HistoryPart[];
+  serviceTotal: number;
+}
+
 const EMPTY_FORM: BikeForm = {
   name: '',
   speed: '',
@@ -58,14 +103,59 @@ const STATUS_BADGE: Record<BikeStatus, string> = {
   MAINTENANCE: 'bg-rose-950 text-rose-400 border-rose-800',
 };
 
+const RENT_STATUS_BADGE: Record<string, string> = {
+  ACTIVE: 'bg-emerald-950 text-emerald-400 border border-emerald-800',
+  RETURNED: 'bg-amber-950 text-amber-400 border border-amber-800',
+  COMPLETED: 'bg-blue-950 text-blue-400 border border-blue-800',
+  CANCELLED: 'bg-slate-950 text-slate-400 border border-slate-800',
+  OVERDUE: 'bg-rose-950 text-rose-400 border border-rose-800',
+};
+
+const RENT_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: 'Активна',
+  RETURNED: 'Возвращена',
+  COMPLETED: 'Завершена',
+  CANCELLED: 'Отменена',
+  OVERDUE: 'Просрочена',
+};
+
+const SERVICE_CATEGORY_LABELS: Record<string, string> = {
+  REPAIR: 'Ремонт',
+  SERVICE: 'ТО',
+  PARTS: 'Запчасти',
+  TOOLS: 'Оборудование/инструменты',
+};
+
+const SERVICE_CATEGORY_BADGE: Record<string, string> = {
+  REPAIR: 'bg-rose-950 text-rose-400 border border-rose-800',
+  SERVICE: 'bg-sky-950 text-sky-400 border border-sky-800',
+  PARTS: 'bg-violet-950 text-violet-400 border border-violet-800',
+  TOOLS: 'bg-slate-800 text-slate-300 border border-slate-700',
+};
+
+function formatDate(date: string): string {
+  return new Date(date).toLocaleDateString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+type HistoryTab = 'rents' | 'service' | 'parts';
+
 export default function AdminPage() {
   const [bikes, setBikes] = useState<Bike[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<BikeForm>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isReconciling, setIsReconciling] = useState(false);
+  const [historyBike, setHistoryBike] = useState<Bike | null>(null);
+  const [history, setHistory] = useState<BikeHistory | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyTab, setHistoryTab] = useState<HistoryTab>('rents');
 
   const fetchBikes = useCallback(async () => {
     try {
@@ -91,7 +181,8 @@ export default function AdminPage() {
     fetchBikes();
   }, [fetchBikes]);
 
-  const resetForm = () => {
+  const closeForm = () => {
+    setFormOpen(false);
     setForm(EMPTY_FORM);
     setEditingId(null);
   };
@@ -156,7 +247,7 @@ export default function AdminPage() {
         return;
       }
 
-      resetForm();
+      closeForm();
       setError(null);
       fetchBikes();
     } catch (err) {
@@ -183,7 +274,7 @@ export default function AdminPage() {
       mileage: bike.mileage != null ? String(bike.mileage) : '',
       serviceIntervalKm: bike.serviceIntervalKm != null ? String(bike.serviceIntervalKm) : '',
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setFormOpen(true);
   };
 
   const handleUpdateStatus = async (id: number, status: BikeStatus) => {
@@ -220,12 +311,34 @@ export default function AdminPage() {
         return;
       }
 
-      if (editingId === id) resetForm();
+      if (editingId === id) closeForm();
+      if (historyBike?.id === id) setHistoryBike(null);
       setError(null);
       fetchBikes();
     } catch (err) {
       console.error('Ошибка при удалении:', err);
       setError('Нет связи с сервером');
+    }
+  };
+
+  const openHistory = async (bike: Bike) => {
+    setHistoryBike(bike);
+    setHistory(null);
+    setHistoryTab('rents');
+    setHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/admin/bikes/${bike.id}/history`);
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Не удалось загрузить историю');
+        return;
+      }
+      setHistory(data);
+    } catch (err) {
+      console.error('Ошибка загрузки истории:', err);
+      setError('Нет связи с сервером');
+    } finally {
+      setHistoryLoading(false);
     }
   };
 
@@ -250,7 +363,6 @@ export default function AdminPage() {
     );
   } else {
     bikes.forEach((bike) => {
-      const specsText = `Скорость: ${bike.speed} | Запас: ${bike.range} | Мотор: ${bike.motor}${bike.isWaterproof ? ' | ☔ Аквазащита' : ''}`;
       const badgeClass = `px-2 py-1 rounded text-xs border ${STATUS_BADGE[bike.status] ?? 'bg-slate-800 text-slate-300 border-slate-700'}`;
 
       bikeRows.push(
@@ -259,7 +371,10 @@ export default function AdminPage() {
           <td className="p-4 text-slate-400 text-sm whitespace-nowrap">
             {bike.externalId || <span className="text-slate-600">—</span>}
           </td>
-          <td className="p-4 text-slate-300 text-sm">{specsText}</td>
+          <td className="p-4 text-slate-300 text-sm">
+            <div>{bike.speed} · {bike.range} · {bike.motor}</div>
+            {bike.isWaterproof && <div className="text-xs text-sky-400">☔ аквазащита</div>}
+          </td>
           <td className="p-4 text-slate-200 text-sm whitespace-nowrap">{Number(bike.pricePerDay)} ₽/сут</td>
           <td className="p-4 text-slate-300 text-sm whitespace-nowrap">
             {bike.mileage != null ? `${Number(bike.mileage).toLocaleString('ru-RU')} км` : <span className="text-slate-600">—</span>}
@@ -277,6 +392,12 @@ export default function AdminPage() {
             <span className={badgeClass}>{BIKE_STATUS_LABELS[bike.status] ?? bike.status}</span>
           </td>
           <td className="p-4 text-right space-x-2 space-y-1 whitespace-nowrap">
+            <button
+              onClick={() => openHistory(bike)}
+              className="px-2 py-1 bg-sky-800 hover:bg-sky-700 text-white rounded text-xs transition-colors"
+            >
+              История
+            </button>
             <button
               onClick={() => handleEdit(bike)}
               className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
@@ -311,20 +432,31 @@ export default function AdminPage() {
     });
   }
 
+  const inputClass = 'w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500';
+  const labelClass = 'block text-xs font-medium text-slate-400 mb-1';
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6 font-sans">
       <div className="max-w-6xl mx-auto">
-        <div className="flex items-start justify-between mb-8">
+        <div className="flex items-start justify-between mb-8 gap-3">
           <h1 className="text-3xl font-bold bg-gradient-to-r from-amber-500 to-orange-500 bg-clip-text text-transparent">
             Панель администратора Elbiko
           </h1>
-          <button
-            onClick={handleReconcile}
-            disabled={isReconciling}
-            className="px-3 py-2 bg-amber-600 hover:bg-amber-500 disabled:bg-slate-700 text-white rounded-lg text-sm transition-colors"
-          >
-            {isReconciling ? 'Сверка...' : 'Сверить статусы'}
-          </button>
+          <div className="flex gap-2 shrink-0">
+            <button
+              onClick={() => { setForm(EMPTY_FORM); setEditingId(null); setFormOpen(true); }}
+              className="px-3 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold rounded-lg text-sm transition-all"
+            >
+              + Добавить байк
+            </button>
+            <button
+              onClick={handleReconcile}
+              disabled={isReconciling}
+              className="px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-700 text-white rounded-lg text-sm transition-colors"
+            >
+              {isReconciling ? 'Сверка...' : 'Сверить статусы'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -346,138 +478,175 @@ export default function AdminPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="bg-slate-900/50 border border-slate-800 backdrop-blur-md p-6 rounded-xl h-fit">
-            <h2 className="text-xl font-semibold text-amber-500 mb-4">
-              {editingId ? `Редактирование #${editingId}` : 'Добавить электровелосипед'}
-            </h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="bg-slate-900/50 border border-slate-800 backdrop-blur-md p-6 rounded-xl overflow-x-auto">
+          <h2 className="text-xl font-semibold text-amber-500 mb-4">Управление автопарком</h2>
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-800 text-slate-400 text-xs uppercase tracking-wider">
+                <th className="p-4">Модель</th>
+                <th className="p-4">ID байка</th>
+                <th className="p-4">Характеристики</th>
+                <th className="p-4">Тариф</th>
+                <th className="p-4">Пробег</th>
+                <th className="p-4">Статус</th>
+                <th className="p-4 text-right">Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bikeRows}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Модал: добавление / редактирование байка */}
+      {formOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={closeForm}
+        >
+          <div
+            className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-xl p-6 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-semibold text-amber-500">
+                {editingId ? `Редактирование #${editingId}` : 'Добавить электровелосипед'}
+              </h2>
+              <button
+                onClick={closeForm}
+                className="text-slate-400 hover:text-white text-xl leading-none px-2"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Название модели</label>
+                <label className={labelClass}>Название модели</label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className={inputClass}
                   placeholder="Например, Monster Long Range"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Максимальная скорость</label>
-                <input
-                  type="text"
-                  value={form.speed}
-                  onChange={(e) => setForm({ ...form, speed: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
-                  placeholder="Например, до 50 км/ч"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Запас хода</label>
-                <input
-                  type="text"
-                  value={form.range}
-                  onChange={(e) => setForm({ ...form, range: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
-                  placeholder="Например, до 80 км"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Мощность мотора</label>
-                <input
-                  type="text"
-                  value={form.motor}
-                  onChange={(e) => setForm({ ...form, motor: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
-                  placeholder="Например, 500W"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Цена аренды, ₽/сутки</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={form.pricePerDay}
-                  onChange={(e) => setForm({ ...form, pricePerDay: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">ID байка (внешний/серийный)</label>
+                <label className={labelClass}>ID байка (внешний/серийный)</label>
                 <input
                   type="text"
                   value={form.externalId}
                   onChange={(e) => setForm({ ...form, externalId: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className={inputClass}
                   placeholder="Например, SN-2024-001"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Цена покупки, ₽ (необязательно)</label>
+                <label className={labelClass}>Максимальная скорость</label>
+                <input
+                  type="text"
+                  value={form.speed}
+                  onChange={(e) => setForm({ ...form, speed: e.target.value })}
+                  className={inputClass}
+                  placeholder="Например, до 50 км/ч"
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>Запас хода</label>
+                <input
+                  type="text"
+                  value={form.range}
+                  onChange={(e) => setForm({ ...form, range: e.target.value })}
+                  className={inputClass}
+                  placeholder="Например, до 80 км"
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>Мощность мотора</label>
+                <input
+                  type="text"
+                  value={form.motor}
+                  onChange={(e) => setForm({ ...form, motor: e.target.value })}
+                  className={inputClass}
+                  placeholder="Например, 500W"
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>Цена аренды, ₽/сутки</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={form.pricePerDay}
+                  onChange={(e) => setForm({ ...form, pricePerDay: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>Цена покупки, ₽ (необязательно)</label>
                 <input
                   type="number"
                   min="0"
                   value={form.purchasePrice}
                   onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className={inputClass}
                   placeholder="За сколько купили"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Дата покупки (необязательно)</label>
+                <label className={labelClass}>Дата покупки (необязательно)</label>
                 <input
                   type="date"
                   value={form.purchaseDate}
                   onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className={inputClass}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Пробег, км (необязательно)</label>
+                <label className={labelClass}>Пробег, км (необязательно)</label>
                 <input
                   type="number"
                   min="0"
                   step="1"
                   value={form.mileage}
                   onChange={(e) => setForm({ ...form, mileage: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className={inputClass}
                   placeholder="Текущий пробег"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Интервал ТО, км (необязательно)</label>
+                <label className={labelClass}>Интервал ТО, км (необязательно)</label>
                 <input
                   type="number"
                   min="0"
                   step="1"
                   value={form.serviceIntervalKm}
                   onChange={(e) => setForm({ ...form, serviceIntervalKm: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className={inputClass}
                   placeholder="Например, 2000"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Ссылка на фото (необязательно)</label>
+              <div className="sm:col-span-2">
+                <label className={labelClass}>Ссылка на фото (необязательно)</label>
                 <input
                   type="url"
                   value={form.imageUrl}
                   onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  className={inputClass}
                   placeholder="https://..."
                 />
               </div>
 
-              <div className="flex items-center space-x-3 pt-2">
+              <div className="sm:col-span-2 flex items-center space-x-3">
                 <input
                   type="checkbox"
                   id="waterproof"
@@ -490,47 +659,191 @@ export default function AdminPage() {
                 </label>
               </div>
 
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 disabled:opacity-50 text-slate-950 font-bold py-2.5 px-4 rounded-lg mt-4 transition-all"
-              >
-                {editingId ? 'Сохранить изменения' : 'Создать и сохранить'}
-              </button>
-
-              {editingId && (
+              <div className="sm:col-span-2 flex gap-3 pt-2">
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="flex-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 disabled:opacity-50 text-slate-950 font-bold py-2.5 px-4 rounded-lg transition-all"
+                >
+                  {editingId ? 'Сохранить изменения' : 'Создать и сохранить'}
+                </button>
                 <button
                   type="button"
-                  onClick={resetForm}
-                  className="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium py-2 px-4 rounded-lg transition-colors"
+                  onClick={closeForm}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium py-2 px-6 rounded-lg transition-colors"
                 >
-                  Отменить редактирование
+                  Отмена
                 </button>
-              )}
+              </div>
             </form>
           </div>
+        </div>
+      )}
 
-          <div className="lg:col-span-2 bg-slate-900/50 border border-slate-800 backdrop-blur-md p-6 rounded-xl overflow-x-auto">
-            <h2 className="text-xl font-semibold text-amber-500 mb-4">Управление автопарком</h2>
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-800 text-slate-400 text-xs uppercase tracking-wider">
-                  <th className="p-4">Модель</th>
-                  <th className="p-4">ID байка</th>
-                  <th className="p-4">Характеристики</th>
-                  <th className="p-4">Тариф</th>
-                  <th className="p-4">Пробег</th>
-                  <th className="p-4">Статус</th>
-                  <th className="p-4 text-right">Действия</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bikeRows}
-              </tbody>
-            </table>
+      {/* Модал: история байка */}
+      {historyBike && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setHistoryBike(null)}
+        >
+          <div
+            className="w-full max-w-3xl bg-slate-900 border border-slate-800 rounded-xl p-6 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-semibold text-amber-500">
+                История: {historyBike.name}
+                {historyBike.externalId && (
+                  <span className="text-sm text-slate-400 font-normal ml-2">#{historyBike.externalId}</span>
+                )}
+              </h2>
+              <button
+                onClick={() => setHistoryBike(null)}
+                className="text-slate-400 hover:text-white text-xl leading-none px-2"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex gap-2 mb-4 border-b border-slate-800 pb-3">
+              {(
+                [
+                  { key: 'rents', label: `Аренды${history ? ` (${history.rents.length})` : ''}` },
+                  { key: 'service', label: `Ремонт и ТО${history ? ` (${history.service.length})` : ''}` },
+                  { key: 'parts', label: `Запчасти${history ? ` (${history.parts.length})` : ''}` },
+                ] as { key: HistoryTab; label: string }[]
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  onClick={() => setHistoryTab(tab.key)}
+                  className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${
+                    historyTab === tab.key
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {historyLoading && (
+              <div className="py-8 text-center text-slate-400">Загрузка истории...</div>
+            )}
+
+            {!historyLoading && history && historyTab === 'rents' && (
+              <div className="space-y-2">
+                {history.rents.length === 0 && (
+                  <div className="py-6 text-center text-slate-500">Аренд пока не было</div>
+                )}
+                {history.rents.map((rent) => (
+                  <div
+                    key={rent.id}
+                    className="flex items-center justify-between gap-3 bg-slate-950/50 border border-slate-800 rounded-lg px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <a
+                        href={`/admin/clients/${rent.user.id}`}
+                        className="text-white font-medium hover:text-cyan-400 transition-colors"
+                      >
+                        {rent.user.name}
+                      </a>
+                      <div className="text-xs text-slate-500">{rent.user.phone}</div>
+                    </div>
+                    <div className="text-sm text-slate-300 whitespace-nowrap">
+                      {formatDate(rent.startDate)} — {formatDate(rent.actualReturnDate ?? rent.endDate)}
+                    </div>
+                    <div className="text-sm text-slate-200 whitespace-nowrap">
+                      {Number(rent.totalPrice).toLocaleString('ru-RU')} ₽
+                    </div>
+                    <span className={`px-2 py-1 rounded text-xs whitespace-nowrap ${RENT_STATUS_BADGE[rent.status] ?? 'bg-slate-800 text-slate-300 border border-slate-700'}`}>
+                      {RENT_STATUS_LABELS[rent.status] ?? rent.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {!historyLoading && history && historyTab === 'service' && (
+              <div className="space-y-2">
+                {history.service.length > 0 && (
+                  <div className="flex justify-between items-center px-4 py-2 mb-1 rounded-lg bg-slate-800/60 text-sm">
+                    <span className="text-slate-300">Всего расходов на ремонт и ТО</span>
+                    <span className="text-rose-400 font-semibold">
+                      {history.serviceTotal.toLocaleString('ru-RU')} ₽
+                    </span>
+                  </div>
+                )}
+                {history.service.length === 0 && (
+                  <div className="py-6 text-center text-slate-500">
+                    Записей нет — ремонт и ТО попадают сюда из «Прочих операций» с привязкой к байку
+                  </div>
+                )}
+                {history.service.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="bg-slate-950/50 border border-slate-800 rounded-lg px-4 py-3"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`px-2 py-0.5 rounded text-xs whitespace-nowrap ${SERVICE_CATEGORY_BADGE[tx.category ?? ''] ?? 'bg-slate-800 text-slate-300 border border-slate-700'}`}>
+                          {SERVICE_CATEGORY_LABELS[tx.category ?? ''] ?? 'Прочее'}
+                        </span>
+                        <span className="text-white font-medium truncate">{tx.title}</span>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-xs text-slate-500">{formatDate(tx.createdAt)}</span>
+                        <span className="text-rose-400 font-medium whitespace-nowrap">
+                          −{Number(tx.amount).toLocaleString('ru-RU')} ₽
+                        </span>
+                      </div>
+                    </div>
+                    {tx.comment && (
+                      <div className="text-xs text-slate-400 mt-1">{tx.comment}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {!historyLoading && history && historyTab === 'parts' && (
+              <div className="space-y-2">
+                {history.parts.length === 0 && (
+                  <div className="py-6 text-center text-slate-500">Установленных запчастей нет</div>
+                )}
+                {history.parts.map((mov) => (
+                  <div
+                    key={mov.id}
+                    className="flex items-center justify-between gap-3 bg-slate-950/50 border border-slate-800 rounded-lg px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-white font-medium">{mov.part.name}</span>
+                      <span className="text-sm text-slate-400 ml-2">
+                        × {Number(mov.qty)} {mov.part.unit}
+                      </span>
+                      {mov.comment && (
+                        <div className="text-xs text-slate-500 mt-0.5">{mov.comment}</div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-xs text-slate-500">{formatDate(mov.createdAt)}</span>
+                      {mov.price != null && (
+                        <span className="text-sm text-slate-300 whitespace-nowrap">
+                          {Number(mov.price).toLocaleString('ru-RU')} ₽/{mov.part.unit}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {!historyLoading && !history && (
+              <div className="py-8 text-center text-slate-400">Не удалось загрузить историю</div>
+            )}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

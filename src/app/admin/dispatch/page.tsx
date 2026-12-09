@@ -303,6 +303,10 @@ export default function DispatchPage() {
   const [mileageAction, setMileageAction] = useState<{ type: 'complete' | 'extend'; rent: Rent } | null>(null);
   const [mileageBike, setMileageBike] = useState<Bike | null>(null);
   const [mileageBusy, setMileageBusy] = useState(false);
+  const [serviceBike, setServiceBike] = useState<Bike | null>(null);
+  const [serviceWorks, setServiceWorks] = useState('');
+  const [serviceCost, setServiceCost] = useState('');
+  const [serviceBusy, setServiceBusy] = useState(false);
   const [payRent, setPayRent] = useState<Rent | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
@@ -696,12 +700,55 @@ export default function DispatchPage() {
     }
   };
 
-  const markServiceDone = async (bike: Bike) => {
+  const openServiceDone = (bike: Bike) => {
     if (bike.mileage == null) {
       setError('Сначала укажите текущий пробег байка');
       return;
     }
+    setServiceBike(bike);
+    setServiceWorks('');
+    setServiceCost('');
+  };
+
+  // Отметка ТО: при указанной стоимости создаёт расход в «Прочих операциях» (SERVICE),
+  // работы без стоимости — в журнал пробега; затем обновляет lastServiceMileage.
+  // skipRecord=true — просто отметить ТО без записей.
+  const submitServiceDone = async (skipRecord: boolean) => {
+    const bike = serviceBike;
+    if (!bike || bike.mileage == null) return;
+    setServiceBusy(true);
     try {
+      const works = serviceWorks.trim();
+      const cost = Number(serviceCost);
+
+      if (!skipRecord) {
+        if (Number.isFinite(cost) && cost > 0) {
+          const res = await fetch('/api/admin/finance', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'EXPENSE',
+              title: works || 'ТО',
+              amount: cost,
+              category: 'SERVICE',
+              bikeId: bike.id,
+              comment: `ТО на ${bike.mileage.toLocaleString('ru-RU')} км${works ? `: ${works}` : ''}`,
+            }),
+          });
+          const json = await res.json();
+          if (!res.ok) {
+            setError(json.error || 'Не удалось записать расход на ТО');
+            return;
+          }
+        } else if (works) {
+          await fetch(`/api/admin/bikes/${bike.id}/mileage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mileage: bike.mileage, note: `ТО: ${works}` }),
+          });
+        }
+      }
+
       const res = await fetch('/api/admin/bikes', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -713,9 +760,12 @@ export default function DispatchPage() {
         return;
       }
       setNotice(`ТО проведено: ${bike.name} на ${bike.mileage.toLocaleString('ru-RU')} км`);
+      setServiceBike(null);
       fetchDashboard();
     } catch {
       setError('Нет связи с сервером');
+    } finally {
+      setServiceBusy(false);
     }
   };
 
@@ -2659,7 +2709,7 @@ export default function DispatchPage() {
                           {bike.serviceIntervalKm != null && bike.serviceIntervalKm > 0 && (
                             <button
                               type="button"
-                              onClick={() => markServiceDone(bike)}
+                              onClick={() => openServiceDone(bike)}
                               className="px-2 py-1 bg-slate-800 hover:bg-emerald-800 text-slate-300 rounded text-xs transition-colors"
                             >
                               ТО проведено
@@ -2722,7 +2772,7 @@ export default function DispatchPage() {
                           {bike.serviceIntervalKm != null && bike.serviceIntervalKm > 0 && (
                             <button
                               type="button"
-                              onClick={() => markServiceDone(bike)}
+                              onClick={() => openServiceDone(bike)}
                               className="px-2 py-1 bg-slate-800 hover:bg-emerald-800 text-slate-300 rounded text-xs transition-colors"
                             >
                               ТО проведено
@@ -2878,6 +2928,77 @@ export default function DispatchPage() {
           onSubmit={submitBikeMileage}
           onCancel={() => !mileageBusy && setMileageBike(null)}
         />
+      )}
+
+      {serviceBike && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+            <h2 className="mb-2 text-lg font-semibold text-slate-100">
+              ТО проведено: {serviceBike.name}
+              {serviceBike.externalId ? ` (ID: ${serviceBike.externalId})` : ''}
+            </h2>
+            <p className="mb-4 text-sm text-slate-400">
+              Пробег {serviceBike.mileage?.toLocaleString('ru-RU')} км будет записан как отметка
+              последнего ТО. Укажите работы и стоимость — расход попадёт в «Прочие операции»
+              и историю байка.
+            </p>
+
+            <div className="mb-3">
+              <label className="mb-1 block text-xs font-medium text-slate-400">
+                Какие работы проведены
+              </label>
+              <input
+                type="text"
+                value={serviceWorks}
+                onChange={(e) => setServiceWorks(e.target.value)}
+                placeholder="Например: колодки, регулировка тормозов"
+                className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <div className="mb-5">
+              <label className="mb-1 block text-xs font-medium text-slate-400">
+                Стоимость работ, ₽
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={serviceCost}
+                onChange={(e) => setServiceCost(e.target.value)}
+                placeholder="0"
+                className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={serviceBusy}
+                onClick={() => submitServiceDone(false)}
+                className="flex-1 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-sm font-medium transition-colors"
+              >
+                Сохранить
+              </button>
+              <button
+                type="button"
+                disabled={serviceBusy}
+                onClick={() => submitServiceDone(true)}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-lg text-sm transition-colors"
+              >
+                Пропустить
+              </button>
+              <button
+                type="button"
+                disabled={serviceBusy}
+                onClick={() => setServiceBike(null)}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-400 rounded-lg text-sm transition-colors"
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {payRent && (

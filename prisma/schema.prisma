@@ -55,6 +55,7 @@ model Battery {
 
   rents BatteryRent[]
   leads Lead[]
+  bundleRents Rent[] @relation("RentBundle") // байк-аренды, где АКБ в комплекте
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -141,6 +142,11 @@ model Lead {
   batteryId    Int?
   battery      Battery?  @relation(fields: [batteryId], references: [id], onDelete: SetNull)
   batteryRentId Int?     // Созданная аренда АКБ (аналог rentId для байков)
+  basePrice    Decimal?  @db.Decimal(10, 2) // Ставка до скидки
+  discountType String?   // PERCENT | AMOUNT
+  discountValue Decimal? @db.Decimal(10, 2)
+  bundleBatteryIds Json? // [id, id] — АКБ в комплекте к байку (до 2)
+  bundleLabel  String?   // "АКБ 45Ah №3 + АКБ 30Ah №1" — подпись комплекта
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -182,6 +188,10 @@ model Rent {
   status           String    @default("ACTIVE") // Статусы: "ACTIVE", "RETURNED", "COMPLETED", "CANCELLED", "OVERDUE"
   comment          String?   @db.Text // Комментарий менеджера
   debtDueDate      DateTime? // Планируемая дата погашения остатка долга (при частичной оплате)
+  basePrice        Decimal?  @db.Decimal(10, 2) // Ставка до скидки
+  discountType     String?   // PERCENT | AMOUNT
+  discountValue    Decimal?  @db.Decimal(10, 2) // % или ₽ в зависимости от типа
+  bundleBatteries  Battery[] @relation("RentBundle") // АКБ в комплекте (до 2)
 
   // Отношения
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)

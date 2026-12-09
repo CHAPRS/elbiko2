@@ -94,6 +94,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   SALARY: 'ЗП мастерам',
   DELIVERY: 'Доставка',
   TOOLS: 'Оборудование/инструменты',
+  ADS: 'Реклама/продвижение',
   OTHER: 'Прочее',
   NONE: 'Без категории',
 };

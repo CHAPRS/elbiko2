@@ -1,5 +1,27 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { Prisma } from '@prisma/client';
+
+// Итог после скидки: PERCENT — процент от ставки, AMOUNT — фиксированная сумма
+function applyDiscount(base: number, type: string | null, value: number | null): number {
+  if (!type || !value || value <= 0) return Math.round(base * 100) / 100;
+  const discounted = type === 'PERCENT' ? base * (1 - value / 100) : base - value;
+  return Math.round(Math.max(0, discounted) * 100) / 100;
+}
+
+// Освобождает комплектные АКБ, у которых нет собственной активной аренды АКБ
+async function releaseBundleBatteries(tx: Prisma.TransactionClient, batteryIds: number[]) {
+  if (batteryIds.length === 0) return;
+  const busy = await tx.batteryRent.findMany({
+    where: { batteryId: { in: batteryIds }, status: { in: ['ACTIVE', 'OVERDUE'] } },
+    select: { batteryId: true },
+  });
+  const busyIds = new Set(busy.map((r) => r.batteryId));
+  const freeIds = batteryIds.filter((id) => !busyIds.has(id));
+  if (freeIds.length > 0) {
+    await tx.battery.updateMany({ where: { id: { in: freeIds } }, data: { status: 'FREE' } });
+  }
+}
 
 // PATCH - Обновление аренды (завершение, продление, изменение статуса, оплата)
 export async function PATCH(
@@ -30,11 +52,15 @@ export async function PATCH(
       penaltyComment,
       penaltyPaid,
       penaltyMethod,
+      basePrice,
+      discountType,
+      discountValue,
+      bundleBatteryIds,
     } = body;
 
     const rent = await prisma.rent.findUnique({
       where: { id },
-      include: { bike: true, payment: true },
+      include: { bike: true, payment: true, bundleBatteries: { select: { id: true } } },
     });
 
     if (!rent) {
@@ -131,6 +157,7 @@ export async function PATCH(
               data: { status: 'FREE' },
             });
           }
+          await releaseBundleBatteries(tx, rent.bundleBatteries.map((b) => b.id));
         }
 
         if (status === 'COMPLETED' || status === 'CANCELLED') {
@@ -141,6 +168,7 @@ export async function PATCH(
               data: { status: 'FREE' },
             });
           }
+          await releaseBundleBatteries(tx, rent.bundleBatteries.map((b) => b.id));
         }
 
         if (status === 'OVERDUE') {
@@ -239,6 +267,67 @@ export async function PATCH(
       }
       if (comment !== undefined) {
         updateData.comment = comment.trim() || null;
+      }
+
+      // Скидка от базовой ставки: basePrice + тип/значение → пересчёт totalPrice
+      if (basePrice !== undefined || discountType !== undefined || discountValue !== undefined) {
+        const newBase =
+          basePrice !== undefined && basePrice !== null && basePrice !== ''
+            ? Number(basePrice)
+            : Number(rent.basePrice ?? rent.totalPrice ?? 0);
+        if (!Number.isFinite(newBase) || newBase < 0) {
+          throw new Error('Некорректная базовая ставка');
+        }
+        const newType =
+          discountType !== undefined
+            ? (discountType || null)
+            : rent.discountType;
+        if (newType !== null && newType !== 'PERCENT' && newType !== 'AMOUNT') {
+          throw new Error('Некорректный тип скидки');
+        }
+        const newValue =
+          discountValue !== undefined && discountValue !== null && discountValue !== ''
+            ? Number(discountValue)
+            : Number(rent.discountValue ?? 0);
+        if (!Number.isFinite(newValue) || newValue < 0) {
+          throw new Error('Некорректное значение скидки');
+        }
+        updateData.basePrice = newBase;
+        updateData.discountType = newType;
+        updateData.discountValue = newType ? newValue : null;
+        // Явно переданная totalPrice (ручная правка) важнее пересчёта по скидке
+        if (totalPrice === undefined) {
+          updateData.totalPrice = applyDiscount(newBase, newType, newValue);
+        }
+      }
+
+      // Комплект АКБ: синхронизация связи и статусов батарей
+      if (bundleBatteryIds !== undefined) {
+        const ids = Array.isArray(bundleBatteryIds)
+          ? bundleBatteryIds.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 2)
+          : [];
+        const currentIds = rent.bundleBatteries.map((b) => b.id);
+        const added = ids.filter((i) => !currentIds.includes(i));
+        const removed = currentIds.filter((i) => !ids.includes(i));
+
+        if (added.length > 0) {
+          const addedBatteries = await tx.battery.findMany({
+            where: { id: { in: added } },
+            select: { id: true, status: true },
+          });
+          if (addedBatteries.length !== added.length) {
+            throw new Error('Один из комплектных аккумуляторов не найден');
+          }
+          if (addedBatteries.some((b) => b.status !== 'FREE')) {
+            throw new Error('Комплектный аккумулятор недоступен: уже в аренде или на сервисе');
+          }
+          await tx.battery.updateMany({
+            where: { id: { in: added } },
+            data: { status: 'RENTED' },
+          });
+        }
+        await releaseBundleBatteries(tx, removed);
+        updateData.bundleBatteries = { set: ids.map((i) => ({ id: i })) };
       }
 
       // Замена велосипеда во время аренды
@@ -480,6 +569,9 @@ export async function PATCH(
             status: true,
           },
         },
+        bundleBatteries: {
+          select: { id: true, name: true, serialNumber: true, capacityAh: true },
+        },
         payment: true,
       },
     });
@@ -512,6 +604,7 @@ export async function DELETE(
 
     const rent = await prisma.rent.findUnique({
       where: { id },
+      include: { bundleBatteries: { select: { id: true } } },
     });
 
     if (rent) {
@@ -520,6 +613,18 @@ export async function DELETE(
         where: { id: rent.bikeId },
         data: { status: 'FREE' },
       });
+      const bundleIds = rent.bundleBatteries.map((b) => b.id);
+      if (bundleIds.length > 0) {
+        const busy = await prisma.batteryRent.findMany({
+          where: { batteryId: { in: bundleIds }, status: { in: ['ACTIVE', 'OVERDUE'] } },
+          select: { batteryId: true },
+        });
+        const busyIds = new Set(busy.map((r) => r.batteryId));
+        const freeIds = bundleIds.filter((i) => !busyIds.has(i));
+        if (freeIds.length > 0) {
+          await prisma.battery.updateMany({ where: { id: { in: freeIds } }, data: { status: 'FREE' } });
+        }
+      }
     }
 
     await prisma.rent.delete({

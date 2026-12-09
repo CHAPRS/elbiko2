@@ -17,7 +17,10 @@ export async function reconcileFleetStatuses() {
     prisma.battery.updateMany({
       where: {
         status: { not: 'RENTED' },
-        rents: { some: { status: { in: ['ACTIVE', 'OVERDUE'] } } },
+        OR: [
+          { rents: { some: { status: { in: ['ACTIVE', 'OVERDUE'] } } } },
+          { bundleRents: { some: { status: { in: ['ACTIVE', 'OVERDUE'] } } } },
+        ],
       },
       data: { status: 'RENTED' },
     }),

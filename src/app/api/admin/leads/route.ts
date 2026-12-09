@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { name, phone, bikeName, bikeId, itemType, batteryId, message, rentDays, totalPrice, startDate, endDate } = parsed.data;
+    const { name, phone, bikeName, bikeId, itemType, batteryId, message, rentDays, totalPrice, basePrice, discountType, discountValue, bundleBatteryIds, bundleLabel, startDate, endDate } = parsed.data;
 
     const isBattery = itemType === 'BATTERY' || !!batteryId;
 
@@ -93,6 +93,22 @@ export async function POST(request: Request) {
       }
     }
 
+    // Комплект АКБ (до 2) — только для байк-заявок; проверяем, что они свободны
+    const bundleIds = isBattery
+      ? []
+      : (bundleBatteryIds ?? []).filter((id) => Number.isInteger(id) && id > 0).slice(0, 2);
+    if (bundleIds.length > 0) {
+      const busy = await prisma.battery.count({
+        where: { id: { in: bundleIds }, status: { not: 'FREE' } },
+      });
+      if (busy > 0) {
+        return NextResponse.json(
+          { error: 'Комплектный аккумулятор недоступен: уже в аренде или на сервисе' },
+          { status: 400 }
+        );
+      }
+    }
+
     if (!finalTotalPrice && finalRentDays && batteryId && isBattery) {
       const battery = await prisma.battery.findUnique({ where: { id: batteryId } });
       if (battery) {
@@ -111,6 +127,11 @@ export async function POST(request: Request) {
         message: message ?? null,
         rentDays: finalRentDays ?? null,
         totalPrice: finalTotalPrice ? finalTotalPrice : null,
+        basePrice: basePrice ?? null,
+        discountType: discountType ?? null,
+        discountValue: discountValue ?? null,
+        bundleBatteryIds: bundleIds.length > 0 ? bundleIds : undefined,
+        bundleLabel: bundleIds.length > 0 ? (bundleLabel ?? null) : null,
         startDate: startDate ? new Date(startDate) : null,
         endDate: endDate ? new Date(endDate) : null,
         status: 'NEW',

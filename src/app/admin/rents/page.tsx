@@ -10,6 +10,10 @@ interface Rent {
   endDate: string;
   actualReturnDate?: string | null;
   totalPrice: number;
+  basePrice?: number | null;
+  discountType?: string | null;
+  discountValue?: number | null;
+  bundleBatteries?: { id: number; name: string; serialNumber?: string | null; capacityAh?: number | null }[];
   isActive: boolean;
   status: string;
   comment?: string | null;
@@ -82,6 +86,10 @@ export default function RentsPage() {
   const [editStart, setEditStart] = useState('');
   const [editEnd, setEditEnd] = useState('');
   const [editPrice, setEditPrice] = useState('');
+  const [editBasePrice, setEditBasePrice] = useState('');
+  const [editDiscType, setEditDiscType] = useState<'' | 'PERCENT' | 'AMOUNT'>('');
+  const [editDiscValue, setEditDiscValue] = useState('');
+  const [editPriceManual, setEditPriceManual] = useState(false);
   const [editComment, setEditComment] = useState('');
   const [editBikeId, setEditBikeId] = useState('');
 
@@ -393,8 +401,20 @@ export default function RentsPage() {
     setEditStart(toInputDate(rent.startDate));
     setEditEnd(toInputDate(rent.endDate));
     setEditPrice(String(rent.totalPrice));
+    setEditBasePrice(String(rent.basePrice ?? rent.totalPrice));
+    setEditDiscType((rent.discountType as '' | 'PERCENT' | 'AMOUNT') || '');
+    setEditDiscValue(rent.discountValue != null ? String(rent.discountValue) : '');
+    setEditPriceManual(false);
     setEditComment(rent.comment || '');
     setEditBikeId(String(rent.bike.id));
+  };
+
+  const recalcEditPrice = (base: string, type: '' | 'PERCENT' | 'AMOUNT', value: string) => {
+    const b = Number(base);
+    if (!Number.isFinite(b) || b < 0) return;
+    const v = Number(value) || 0;
+    const total = !type || v <= 0 ? b : type === 'PERCENT' ? b * (1 - v / 100) : b - v;
+    setEditPrice(String(Math.round(Math.max(0, total) * 100) / 100));
   };
 
   const handleSaveEdit = async () => {
@@ -409,6 +429,9 @@ export default function RentsPage() {
           startDate: editStart,
           endDate: editEnd,
           totalPrice: Number(editPrice),
+          basePrice: editBasePrice !== '' ? Number(editBasePrice) : undefined,
+          discountType: editDiscType || null,
+          discountValue: editDiscType ? Number(editDiscValue) || 0 : null,
           comment: editComment,
         }),
       });
@@ -514,6 +537,11 @@ export default function RentsPage() {
           <td className="p-4 text-slate-300">{rent.user.phone}</td>
           <td className="p-4 text-slate-300">
             {rent.bike.name}{rent.bike.externalId ? ` (ID: ${rent.bike.externalId})` : ''}
+            {(rent.bundleBatteries?.length ?? 0) > 0 && (
+              <span className="block text-xs text-amber-400">
+                + АКБ: {rent.bundleBatteries!.map((b) => b.name).join(', ')}
+              </span>
+            )}
           </td>
           <td className="p-4 text-slate-300">{formatDate(rent.startDate)}</td>
           <td className="p-4 text-slate-300">{formatDate(rent.endDate)}</td>
@@ -768,15 +796,75 @@ export default function RentsPage() {
                 </div>
               </div>
 
+              {(editingRent.bundleBatteries?.length ?? 0) > 0 && (
+                <p className="mb-4 text-sm text-slate-400">
+                  АКБ в комплекте: {editingRent.bundleBatteries!.map((b) => `${b.name}${b.capacityAh ? ` · ${Number(b.capacityAh)}Ah` : ''}`).join(' + ')}
+                </p>
+              )}
+
+              <div className="mb-4 grid grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-400">Базовая ставка, ₽</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editBasePrice}
+                    onChange={(e) => {
+                      setEditBasePrice(e.target.value);
+                      if (!editPriceManual) recalcEditPrice(e.target.value, editDiscType, editDiscValue);
+                    }}
+                    className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-400">Скидка</label>
+                  <div className="flex gap-1.5">
+                    <select
+                      value={editDiscType}
+                      onChange={(e) => {
+                        const t = e.target.value as '' | 'PERCENT' | 'AMOUNT';
+                        setEditDiscType(t);
+                        if (!editPriceManual) recalcEditPrice(editBasePrice, t, editDiscValue);
+                      }}
+                      className="w-16 rounded-lg border border-slate-800 bg-slate-950 px-2 py-2 text-white focus:outline-none focus:border-cyan-500"
+                    >
+                      <option value="">—</option>
+                      <option value="PERCENT">%</option>
+                      <option value="AMOUNT">₽</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      value={editDiscValue}
+                      onChange={(e) => {
+                        setEditDiscValue(e.target.value);
+                        if (!editPriceManual) recalcEditPrice(editBasePrice, editDiscType, e.target.value);
+                      }}
+                      disabled={!editDiscType}
+                      className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-cyan-500 disabled:opacity-40"
+                      placeholder="0"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="mb-4">
                 <label className="mb-1 block text-xs font-medium text-slate-400">Стоимость, ₽</label>
                 <input
                   type="number"
                   min="0"
                   value={editPrice}
-                  onChange={(e) => setEditPrice(e.target.value)}
+                  onChange={(e) => {
+                    setEditPrice(e.target.value);
+                    setEditPriceManual(true);
+                  }}
                   className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
                 />
+                {editDiscType && !editPriceManual && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {editBasePrice || '0'} ₽ − скидка {editDiscValue || '0'}{editDiscType === 'PERCENT' ? '%' : ' ₽'}
+                  </p>
+                )}
               </div>
 
               <div className="mb-4">

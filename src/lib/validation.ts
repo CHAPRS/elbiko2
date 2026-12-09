@@ -62,6 +62,8 @@ export const createLeadSchema = z.object({
   endDate: z.coerce.date().optional().nullable(),
 });
 
+export const discountType = z.enum(['PERCENT', 'AMOUNT']);
+
 export const createLeadManualSchema = z.object({
   name: z.string().min(1).max(120),
   phone: z.string().min(5).max(30),
@@ -72,6 +74,11 @@ export const createLeadManualSchema = z.object({
   message: z.string().max(2000).optional().nullable(),
   rentDays: z.number().int().positive().max(365).optional().nullable(),
   totalPrice: z.number().positive().max(10000000).optional().nullable(),
+  basePrice: z.number().positive().max(10000000).optional().nullable(),
+  discountType: discountType.optional().nullable(),
+  discountValue: z.number().nonnegative().max(10000000).optional().nullable(),
+  bundleBatteryIds: z.array(z.number().int().positive()).max(2).optional().nullable(),
+  bundleLabel: z.string().max(200).optional().nullable(),
   startDate: z.coerce.date().optional().nullable(),
   endDate: z.coerce.date().optional().nullable(),
 });
@@ -89,6 +96,7 @@ export const miscCategory = z.enum([
   'SALARY',
   'DELIVERY',
   'TOOLS',
+  'ADS',
   'OTHER',
 ]);
 

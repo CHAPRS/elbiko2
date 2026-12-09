@@ -6,6 +6,7 @@ import { LeadForm } from '@/components/admin/LeadForm';
 import { MileagePrompt } from '@/components/admin/MileagePrompt';
 import { BuyoutSection, Buyout } from '@/components/admin/BuyoutSection';
 import { BatterySection, Battery, BatteryRent } from '@/components/admin/BatterySection';
+import CollapsibleSection from '@/components/admin/CollapsibleSection';
 import { buildMaxLink } from '@/lib/messenger';
 
 interface Stats {
@@ -76,6 +77,11 @@ interface Lead {
   itemType?: string | null;
   batteryId?: number | null;
   battery?: { id: number; name: string; serialNumber?: string | null } | null;
+  basePrice?: number | null;
+  discountType?: string | null;
+  discountValue?: number | null;
+  bundleBatteryIds?: number[] | null;
+  bundleLabel?: string | null;
 }
 
 interface RentUser {
@@ -104,6 +110,7 @@ interface Rent {
   debt?: number;
   penaltiesTotal?: number;
   debtDueDate?: string | null;
+  bundleBatteries?: { id: number; name: string; serialNumber?: string | null; capacityAh?: number | null }[];
   user: RentUser;
   bike: RentBike;
 }
@@ -224,11 +231,12 @@ const CATEGORY_LABELS: Record<string, string> = {
   SALARY: 'ЗП мастерам',
   DELIVERY: 'Доставка',
   TOOLS: 'Оборудование/инструменты',
+  ADS: 'Реклама/продвижение',
   OTHER: 'Прочее',
   NONE: 'Без категории',
 };
 
-const CATEGORY_ORDER = ['REPAIR', 'SERVICE', 'BATTERY', 'BATTERY_RENT', 'ACCESSORIES', 'GOODS', 'PARTS', 'SALARY', 'DELIVERY', 'TOOLS', 'OTHER', 'NONE'];
+const CATEGORY_ORDER = ['REPAIR', 'SERVICE', 'BATTERY', 'BATTERY_RENT', 'ACCESSORIES', 'GOODS', 'PARTS', 'SALARY', 'DELIVERY', 'TOOLS', 'ADS', 'OTHER', 'NONE'];
 
 const MISC_TITLE_SUGGESTIONS = [
   'Ремонт',
@@ -237,6 +245,8 @@ const MISC_TITLE_SUGGESTIONS = [
   'Закупка байка',
   'Запчасти',
   'Обслуживание',
+  'Реклама/продвижение',
+  'ЗП собственникам',
   'Прочее',
 ];
 
@@ -318,6 +328,10 @@ export default function DispatchPage() {
   const [histCategory, setHistCategory] = useState('');
   const [histItems, setHistItems] = useState<MiscTransaction[] | null>(null);
   const [histLoading, setHistLoading] = useState(false);
+  const [expandedStat, setExpandedStat] = useState<string | null>(null);
+  const [showAllMisc, setShowAllMisc] = useState(false);
+  const [showAllActiveRents, setShowAllActiveRents] = useState(false);
+  const [debtorsOpen, setDebtorsOpen] = useState(false);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -432,15 +446,12 @@ export default function DispatchPage() {
     const defaultDays = lead.rentDays && lead.rentDays > 0 ? String(lead.rentDays) : '1';
     setConvertDays(defaultDays);
 
-    const bike = data?.freeBikes.find((b) => String(b.id) === defaultBikeId);
     const battery = data?.batteries.find((b) => String(b.id) === defaultBatteryId);
     const price =
       lead.totalPrice !== null && lead.totalPrice !== undefined
         ? String(lead.totalPrice)
         : isBatteryLead(lead) && battery
         ? String(Number(battery.pricePerDay) * Number(defaultDays))
-        : bike
-        ? String(Number(bike.pricePerDay) * Number(defaultDays))
         : '';
     setConvertTotalPrice(price);
   };
@@ -457,17 +468,12 @@ export default function DispatchPage() {
 
   useEffect(() => {
     if (!convertingLead || convertPriceManual) return;
+    if (!isBatteryLead(convertingLead)) return;
     const days = Number(convertDays) || 1;
-    if (isBatteryLead(convertingLead)) {
-      const battery = data?.batteries.find((b) => String(b.id) === convertBatteryId);
-      if (!battery) return;
-      setConvertTotalPrice(String(Number(battery.pricePerDay) * days));
-      return;
-    }
-    const bike = data?.freeBikes.find((b) => String(b.id) === convertBikeId);
-    if (!bike) return;
-    setConvertTotalPrice(String(Number(bike.pricePerDay) * days));
-  }, [convertBikeId, convertBatteryId, convertDays, convertingLead, data?.freeBikes, data?.batteries, convertPriceManual]);
+    const battery = data?.batteries.find((b) => String(b.id) === convertBatteryId);
+    if (!battery) return;
+    setConvertTotalPrice(String(Number(battery.pricePerDay) * days));
+  }, [convertBatteryId, convertDays, convertingLead, data?.batteries, convertPriceManual]);
 
   const handleConvert = async () => {
     if (!convertingLead) return;
@@ -888,18 +894,18 @@ export default function DispatchPage() {
   const batteryReturningToday = batteryReturningOn(new Date().toDateString());
   const batteryReturningTomorrow = batteryReturningOn(new Date(nowTsEarly + DAY_MS_EARLY).toDateString());
 
-  const operationalStats: { label: string; value: number; color: string; suffix?: string }[] = data
+  const operationalStats: { key: string; label: string; value: number; color: string; suffix?: string }[] = data
     ? [
-        { label: 'Новые заявки', value: data.stats.newLeads, color: 'text-emerald-400' },
-        { label: 'Активные аренды', value: data.stats.activeRents, color: 'text-amber-400' },
-        { label: 'Просроченные', value: data.stats.overdueRents, color: 'text-rose-400' },
-        { label: 'Свободные байки', value: data.stats.freeBikes, color: 'text-cyan-400' },
-        { label: 'Возврат сегодня', value: data.stats.returningToday + batteryReturningToday.length, color: 'text-blue-400' },
-        { label: 'Возврат завтра', value: data.stats.returningTomorrow + batteryReturningTomorrow.length, color: 'text-violet-400' },
-        { label: 'Загруженность', value: data.stats.occupancyRate, color: 'text-amber-500', suffix: '%' },
-        { label: 'Доступно для аренды', value: data.stats.availableForRent, color: 'text-emerald-300' },
-        { label: 'Аренды АКБ', value: data.stats.activeBatteryRents ?? 0, color: 'text-sky-400' },
-        { label: 'Свободные АКБ', value: data.stats.freeBatteries ?? 0, color: 'text-cyan-300' },
+        { key: 'leads', label: 'Новые заявки', value: data.stats.newLeads, color: 'text-emerald-400' },
+        { key: 'active', label: 'Активные аренды', value: data.stats.activeRents, color: 'text-amber-400' },
+        { key: 'overdue', label: 'Просроченные', value: data.stats.overdueRents, color: 'text-rose-400' },
+        { key: 'free', label: 'Свободные байки', value: data.stats.freeBikes, color: 'text-cyan-400' },
+        { key: 'today', label: 'Возврат сегодня', value: data.stats.returningToday + batteryReturningToday.length, color: 'text-blue-400' },
+        { key: 'tomorrow', label: 'Возврат завтра', value: data.stats.returningTomorrow + batteryReturningTomorrow.length, color: 'text-violet-400' },
+        { key: 'occupancy', label: 'Загруженность', value: data.stats.occupancyRate, color: 'text-amber-500', suffix: '%' },
+        { key: 'available', label: 'Доступно для аренды', value: data.stats.availableForRent, color: 'text-emerald-300' },
+        { key: 'batteryRents', label: 'Аренды АКБ', value: data.stats.activeBatteryRents ?? 0, color: 'text-sky-400' },
+        { key: 'freeBatteries', label: 'Свободные АКБ', value: data.stats.freeBatteries ?? 0, color: 'text-cyan-300' },
       ]
     : [];
 
@@ -1127,6 +1133,273 @@ export default function DispatchPage() {
     )
   ) ?? [];
 
+  const filteredBatteryRents = (data?.batteryRents ?? []).filter((rent) =>
+    matchesSearch(rent.user.name, rent.user.phone, rent.battery.name)
+  );
+  const freeBatteryList = (data?.batteries ?? []).filter(
+    (b) => b.status === 'FREE' && matchesSearch(b.name, b.serialNumber)
+  );
+
+  const overdueActiveRents = filteredActiveRents.filter(
+    (rent) => new Date(rent.endDate) < new Date()
+  );
+  const normalActiveRents = filteredActiveRents.filter(
+    (rent) => !(new Date(rent.endDate) < new Date())
+  );
+
+  const renderRentPanelRow = (rent: Rent, danger = false) => (
+    <li
+      key={`r-${rent.id}`}
+      className={`flex items-center justify-between gap-3 border rounded-lg px-3 py-2 text-sm ${
+        danger ? 'border-rose-900 bg-rose-950/20' : 'border-slate-800 bg-slate-950/40'
+      }`}
+    >
+      <span className="min-w-0 truncate text-slate-200">
+        <Link href={`/admin/clients/${rent.user.id}`} className="hover:text-cyan-400 transition-colors">
+          {rent.user.name}
+        </Link>
+        <span className="text-slate-500"> · {rent.bike.name}{rent.bike.externalId ? ` (ID: ${rent.bike.externalId})` : ''} · до {formatDate(rent.endDate)}</span>
+        {(rent.debt ?? 0) > 0 && (
+          <span className="text-rose-400 font-medium"> · долг {formatMoney(Number(rent.debt))}</span>
+        )}
+      </span>
+      <ContactLinks user={rent.user} />
+    </li>
+  );
+
+  const renderBatteryRentPanelRow = (rent: BatteryRent, danger = false) => (
+    <li
+      key={`b-${rent.id}`}
+      className={`flex items-center justify-between gap-3 border rounded-lg px-3 py-2 text-sm ${
+        danger ? 'border-rose-900 bg-rose-950/20' : 'border-sky-900/50 bg-sky-950/20'
+      }`}
+    >
+      <span className="min-w-0 truncate text-slate-200">
+        <Link href={`/admin/clients/${rent.user.id}`} className="hover:text-cyan-400 transition-colors">
+          {rent.user.name}
+        </Link>
+        <span className="text-slate-500"> · 🔋 {rent.battery.name} · до {formatDate(rent.endDate)}</span>
+        {(rent.debt ?? 0) > 0 && (
+          <span className="text-rose-400 font-medium"> · долг {formatMoney(Number(rent.debt))}</span>
+        )}
+      </span>
+      <ContactLinks user={rent.user} />
+    </li>
+  );
+
+  const statPanel = (() => {
+    if (!expandedStat || !data) return null;
+    switch (expandedStat) {
+      case 'leads':
+        return {
+          title: 'Новые заявки',
+          empty: 'Новых заявок нет',
+          rows: filteredNewLeads.map((lead) => (
+            <li key={`l-${lead.id}`} className="flex items-center justify-between gap-3 border border-slate-800 rounded-lg px-3 py-2 text-sm bg-slate-950/40">
+              <span className="min-w-0 truncate text-slate-200">
+                {lead.name}
+                {isBatteryLead(lead) && (
+                  <span className="ml-2 px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 text-[10px] font-semibold uppercase">АКБ</span>
+                )}
+                <span className="text-slate-500"> · {lead.phone} · {formatDateTime(lead.createdAt)}</span>
+              </span>
+              <div className="flex gap-2 shrink-0">
+                <button
+                  onClick={() => openConvert(lead)}
+                  className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs transition-colors"
+                >
+                  Оформить
+                </button>
+                <Link
+                  href="/admin/leads"
+                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs transition-colors"
+                >
+                  Открыть
+                </Link>
+              </div>
+            </li>
+          )),
+        };
+      case 'active':
+        return {
+          title: 'Активные аренды',
+          empty: 'Активных аренд нет',
+          rows: filteredActiveRents.map((rent) => renderRentPanelRow(rent, new Date(rent.endDate) < new Date())),
+        };
+      case 'overdue':
+        return {
+          title: 'Просроченные аренды',
+          empty: 'Просроченных аренд нет',
+          rows: [
+            ...filteredActiveRents
+              .filter((rent) => new Date(rent.endDate) < new Date())
+              .map((rent) => renderRentPanelRow(rent, true)),
+            ...filteredBatteryRents
+              .filter((rent) => new Date(rent.endDate) < new Date())
+              .map((rent) => renderBatteryRentPanelRow(rent, true)),
+          ],
+        };
+      case 'free':
+      case 'available':
+        return {
+          title: 'Свободные байки',
+          empty: 'Нет свободных байков',
+          rows: filteredFreeBikes.map((bike) => (
+            <li key={`f-${bike.id}`} className="flex items-center justify-between gap-3 border border-slate-800 rounded-lg px-3 py-2 text-sm bg-slate-950/40">
+              <span className="min-w-0 truncate text-slate-200">
+                {bike.name}{bike.externalId ? ` (ID: ${bike.externalId})` : ''}
+                <span className="text-slate-500"> · {Number(bike.pricePerDay)} ₽/сут</span>
+              </span>
+            </li>
+          )),
+        };
+      case 'today':
+        return {
+          title: 'Возвращаются сегодня',
+          empty: 'Сегодня никто не возвращается',
+          rows: [
+            ...filteredReturningToday.map((rent) => renderRentPanelRow(rent, isReturnOverdue(rent.endDate))),
+            ...batteryReturningToday.map((rent) => renderBatteryRentPanelRow(rent, isReturnOverdue(rent.endDate))),
+          ],
+        };
+      case 'tomorrow':
+        return {
+          title: 'Возвращаются завтра',
+          empty: 'Завтра никто не возвращается',
+          rows: [
+            ...filteredReturningTomorrow.map((rent) => renderRentPanelRow(rent)),
+            ...batteryReturningTomorrow.map((rent) => renderBatteryRentPanelRow(rent)),
+          ],
+        };
+      case 'batteryRents':
+        return {
+          title: 'Аренды АКБ',
+          empty: 'Активных аренд АКБ нет',
+          rows: filteredBatteryRents.map((rent) => renderBatteryRentPanelRow(rent, new Date(rent.endDate) < new Date())),
+        };
+      case 'freeBatteries':
+        return {
+          title: 'Свободные АКБ',
+          empty: 'Нет свободных аккумуляторов',
+          rows: freeBatteryList.map((b) => (
+            <li key={`fb-${b.id}`} className="flex items-center justify-between gap-3 border border-sky-900/50 rounded-lg px-3 py-2 text-sm bg-sky-950/20">
+              <span className="min-w-0 truncate text-slate-200">
+                {b.name}{b.serialNumber ? ` (SN: ${b.serialNumber})` : ''}
+                <span className="text-slate-500"> · {Number(b.pricePerDay)} ₽/сут</span>
+              </span>
+            </li>
+          )),
+        };
+      case 'occupancy': {
+        const info = [
+          `Всего байков: ${data.stats.totalBikes}`,
+          `В аренде: ${data.stats.rentedBikes}`,
+          `Свободно: ${data.stats.freeBikes}`,
+          `На сервисе: ${data.stats.maintenanceBikes}`,
+          `АКБ всего: ${data.stats.totalBatteries ?? 0} · в аренде: ${data.stats.activeBatteryRents ?? 0}`,
+        ];
+        return {
+          title: 'Загруженность парка',
+          empty: '',
+          rows: [
+            <li key="occ" className="border border-slate-800 rounded-lg px-3 py-2 text-sm bg-slate-950/40 text-slate-300">
+              {info.join(' · ')}
+            </li>,
+          ],
+        };
+      }
+      default:
+        return null;
+    }
+  })();
+
+  const renderRentCard = (rent: Rent) => {
+    const overdue = new Date(rent.endDate) < new Date();
+    return (
+      <li
+        key={rent.id}
+        className={`border rounded-lg p-3 ${
+          overdue
+            ? 'bg-rose-950/20 border-rose-900'
+            : 'bg-slate-950/50 border-slate-800'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="font-medium text-slate-100">
+              <Link href={`/admin/clients/${rent.user.id}`} className="hover:text-cyan-400 transition-colors">
+                {rent.user.name}
+              </Link>
+            </p>
+            <p className="text-sm text-slate-400">{rent.user.phone}</p>
+            <p className="text-xs text-slate-500 mt-1">
+              {rent.bike.name}{rent.bike.externalId ? ` (ID: ${rent.bike.externalId})` : ''} · до {formatDate(rent.endDate)}
+              {overdue && (
+                <span className="ml-2 text-rose-400 font-medium">(просрочена)</span>
+              )}
+            </p>
+            {(rent.bundleBatteries?.length ?? 0) > 0 && (
+              <p className="text-xs text-amber-400 mt-0.5">
+                + АКБ: {rent.bundleBatteries!.map((b) => b.name).join(', ')}
+              </p>
+            )}
+            {(rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
+              <p className="text-xs mt-0.5 text-rose-400 font-medium">
+                Долг {formatMoney(Number(rent.debt))}
+                {rent.debtDueDate ? ` до ${formatDate(rent.debtDueDate)}` : ''}
+                {(rent.paidTotal ?? 0) > 0 && (
+                  <span className="text-slate-500 font-normal">
+                    {' '}· внесено {formatMoney(Number(rent.paidTotal))}
+                  </span>
+                )}
+              </p>
+            )}
+            {(rent.penaltiesTotal ?? 0) > 0 && (
+              <p className="text-xs mt-0.5 text-orange-400">
+                Штрафы: {formatMoney(Number(rent.penaltiesTotal))}
+              </p>
+            )}
+          </div>
+          <div className="flex gap-2 shrink-0 flex-wrap justify-end items-start">
+            <ContactLinks user={rent.user} />
+            <a
+              href={`/admin/documents?rentId=${rent.id}`}
+              className="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
+            >
+              Док.
+            </a>
+            <button
+              onClick={() => openPenalty(rent)}
+              className="px-2.5 py-1.5 bg-orange-700 hover:bg-orange-600 text-white rounded text-xs transition-colors"
+            >
+              + Штраф
+            </button>
+            {(rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
+              <button
+                onClick={() => openPay(rent)}
+                className="px-2.5 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded text-xs transition-colors"
+              >
+                + Оплата
+              </button>
+            )}
+            <button
+              onClick={() => completeRent(rent)}
+              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs transition-colors"
+            >
+              Завершить
+            </button>
+            <button
+              onClick={() => extendRent(rent)}
+              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs transition-colors"
+            >
+              +1 день
+            </button>
+          </div>
+        </div>
+      </li>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6 font-sans">
       <div className="max-w-7xl mx-auto">
@@ -1188,26 +1461,176 @@ export default function DispatchPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <nav className="flex flex-wrap gap-2 mb-6 text-xs">
+          {[
+            ['#sec-rents', 'Аренды'],
+            ['#sec-ops', 'Операции'],
+            ['#sec-batteries', 'АКБ'],
+            ['#sec-returns', 'Возвраты'],
+            ['#sec-timeline', 'Таймлайн'],
+            ['#sec-finance', 'Финансы'],
+            ['#sec-fleet', 'Парк'],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              className="px-3 py-1.5 bg-slate-900/70 border border-slate-800 hover:border-amber-500/60 hover:text-amber-400 text-slate-400 rounded-lg transition-colors"
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
           {loading
-            ? Array.from({ length: 6 }).map((_, i) => (
+            ? Array.from({ length: 10 }).map((_, i) => (
                 <div
                   key={i}
                   className="bg-slate-900/50 border border-slate-800 rounded-xl p-4 animate-pulse h-24"
                 />
               ))
-            : operationalStats.map((item) => (
-                <div
-                  key={item.label}
-                  className="bg-slate-900/50 border border-slate-800 rounded-xl p-4"
-                >
-                  <div className={`text-2xl font-bold ${item.color}`}>
-                    {item.suffix ? `${Number(item.value).toFixed(1)}${item.suffix}` : item.value}
-                  </div>
-                  <div className="text-xs text-slate-400 mt-1">{item.label}</div>
-                </div>
-              ))}
+            : operationalStats.map((item) => {
+                const isOpen = expandedStat === item.key;
+                return (
+                  <button
+                    type="button"
+                    key={item.key}
+                    onClick={() => setExpandedStat(isOpen ? null : item.key)}
+                    className={`text-left border rounded-xl p-4 transition-colors ${
+                      isOpen
+                        ? 'bg-slate-900 border-amber-500/60'
+                        : 'bg-slate-900/50 border-slate-800 hover:border-slate-600'
+                    }`}
+                  >
+                    <div className={`text-2xl font-bold ${item.color}`}>
+                      {item.suffix ? `${Number(item.value).toFixed(1)}${item.suffix}` : item.value}
+                    </div>
+                    <div className="text-xs text-slate-400 mt-1 flex items-center justify-between gap-1">
+                      <span>{item.label}</span>
+                      <span className={`text-slate-600 transition-transform ${isOpen ? 'rotate-180' : ''}`}>▾</span>
+                    </div>
+                  </button>
+                );
+              })}
         </div>
+
+        {statPanel && (
+          <div className="bg-slate-900/50 border border-amber-500/30 rounded-xl p-4 mb-8">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-slate-200">{statPanel.title}</h3>
+              <button
+                type="button"
+                onClick={() => setExpandedStat(null)}
+                className="text-slate-500 hover:text-slate-300 text-xs"
+              >
+                Свернуть ✕
+              </button>
+            </div>
+            {statPanel.rows.length === 0 ? (
+              <p className="text-slate-400 text-sm">{statPanel.empty}</p>
+            ) : (
+              <ul className="space-y-2 max-h-80 overflow-y-auto pr-1">{statPanel.rows}</ul>
+            )}
+          </div>
+        )}
+
+        <section
+          className={`border rounded-xl mb-8 ${
+            debtors.length > 0
+              ? 'bg-rose-950/20 border-rose-900/60'
+              : 'bg-slate-900/50 border-slate-800'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setDebtorsOpen((v) => !v)}
+            className="w-full flex items-center justify-between gap-4 px-6 py-4 text-left"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className={`text-lg font-semibold ${debtors.length > 0 ? 'text-rose-300' : 'text-slate-200'}`}>
+                Должники
+              </span>
+              {debtors.length > 0 ? (
+                <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-800 text-rose-300 text-xs font-semibold">
+                  {debtors.length} · {formatMoney(totalDebt)}
+                </span>
+              ) : (
+                <span className="text-xs text-emerald-400">просроченных долгов нет</span>
+              )}
+            </span>
+            <span className={`text-slate-500 text-xs transition-transform ${debtorsOpen ? 'rotate-180' : ''}`}>▾</span>
+          </button>
+
+          {!debtorsOpen && debtors.length > 0 && (
+            <div className="px-6 pb-4 flex flex-wrap gap-2">
+              {debtors.slice(0, 5).map((d) => (
+                <span
+                  key={d.key}
+                  className="px-2.5 py-1 rounded-lg bg-rose-950/40 border border-rose-900/60 text-xs text-rose-200"
+                >
+                  {d.name} · {d.notOverdue ? formatMoney(d.amount) : `${d.daysOverdue} дн. · ${formatMoney(d.amount)}`}
+                </span>
+              ))}
+              {debtors.length > 5 && (
+                <span className="px-2.5 py-1 text-xs text-rose-400">и ещё {debtors.length - 5}…</span>
+              )}
+            </div>
+          )}
+
+          {debtorsOpen && (
+            <div className="px-6 pb-6">
+              {loading ? (
+                <p className="text-slate-400 text-sm">Загрузка...</p>
+              ) : debtors.length === 0 ? (
+                <p className="text-slate-400 text-sm">Просроченных долгов нет</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="text-xs text-slate-500 uppercase border-b border-slate-800">
+                        <th className="pb-2 pr-4 font-medium">Тип</th>
+                        <th className="pb-2 pr-4 font-medium">Клиент</th>
+                        <th className="pb-2 pr-4 font-medium">Предмет</th>
+                        <th className="pb-2 pr-4 font-medium">Срок был</th>
+                        <th className="pb-2 pr-4 font-medium">Просрочено</th>
+                        <th className="pb-2 font-medium text-right">Долг</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {debtors.map((d) => (
+                        <tr key={d.key} className="border-b border-slate-800/60 last:border-0">
+                          <td className="py-2.5 pr-4">
+                            <span className={`px-2 py-0.5 rounded text-xs font-medium ${
+                              d.kind === 'Аренда'
+                                ? 'bg-amber-500/15 text-amber-400'
+                                : d.kind === 'Доплата'
+                                  ? 'bg-violet-500/15 text-violet-400'
+                                  : 'bg-cyan-500/15 text-cyan-400'
+                            }`}>
+                              {d.kind}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <span className="text-slate-100 font-medium">{d.name}</span>
+                            {d.phone && <span className="block text-xs text-slate-400">{d.phone}</span>}
+                          </td>
+                          <td className="py-2.5 pr-4 text-slate-300">{d.target}</td>
+                          <td className="py-2.5 pr-4 text-slate-400 whitespace-nowrap">{formatDate(d.dueDate)}</td>
+                          <td className="py-2.5 pr-4 text-rose-400 font-medium whitespace-nowrap">
+                            {d.notOverdue ? '—' : `${d.daysOverdue} дн.`}
+                          </td>
+                          <td className="py-2.5 text-right text-rose-300 font-semibold whitespace-nowrap">
+                            {formatMoney(d.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
 
         <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8">
           <h2 className="text-lg font-semibold text-slate-200 mb-4">Новая заявка</h2>
@@ -1218,7 +1641,7 @@ export default function DispatchPage() {
           />
         </section>
 
-        <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8">
+        <section id="sec-ops" className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4">
           <h2 className="text-lg font-semibold text-slate-200 mb-4">Прочие операции</h2>
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             <div className="space-y-4">
@@ -1304,6 +1727,7 @@ export default function DispatchPage() {
                     <option value="SALARY">ЗП мастерам</option>
                     <option value="DELIVERY">Доставка</option>
                     <option value="TOOLS">Оборудование/инструменты</option>
+                    <option value="ADS">Реклама/продвижение</option>
                     <option value="OTHER">Прочее</option>
                   </select>
                 </div>
@@ -1356,14 +1780,25 @@ export default function DispatchPage() {
             </div>
 
             <div>
-              <h3 className="text-sm font-semibold text-slate-300 mb-3">Последние операции</h3>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-semibold text-slate-300">Последние операции</h3>
+                {data && data.recentMisc.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMisc((v) => !v)}
+                    className="text-xs text-amber-500 hover:text-amber-400 transition-colors"
+                  >
+                    {showAllMisc ? 'Свернуть' : `Ещё ${data.recentMisc.length - 4} ↓`}
+                  </button>
+                )}
+              </div>
               {loading ? (
                 <p className="text-slate-400 text-sm">Загрузка...</p>
               ) : !data || data.recentMisc.length === 0 ? (
                 <p className="text-slate-400 text-sm">Операций пока нет</p>
               ) : (
                 <ul className="space-y-2">
-                  {data.recentMisc.map((tx) => renderMiscTx(tx))}
+                  {(showAllMisc ? data.recentMisc : data.recentMisc.slice(0, 4)).map((tx) => renderMiscTx(tx))}
                 </ul>
               )}
             </div>
@@ -1540,6 +1975,19 @@ export default function DispatchPage() {
                             ? `${lead.bike.name}${lead.bike.externalId ? ` (ID: ${lead.bike.externalId})` : ''}`
                             : (lead.bikeName || 'Байк не выбран')} · {formatDateTime(lead.createdAt)}
                         </p>
+                        {!isBatteryLead(lead) && lead.bundleLabel && (
+                          <p className="text-xs text-amber-400 mt-0.5">
+                            + АКБ в комплекте: {lead.bundleLabel}
+                          </p>
+                        )}
+                        {(lead.basePrice != null || lead.discountType) && (
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            ставка {Number(lead.basePrice ?? lead.totalPrice ?? 0).toLocaleString('ru-RU')} ₽
+                            {lead.discountType && lead.discountValue != null && (
+                              <> − скидка {Number(lead.discountValue)}{lead.discountType === 'PERCENT' ? '%' : ' ₽'} → {Number(lead.totalPrice ?? 0).toLocaleString('ru-RU')} ₽</>
+                            )}
+                          </p>
+                        )}
                       </div>
                       <div className="flex gap-2 shrink-0 flex-wrap justify-end">
                         <button
@@ -1568,9 +2016,9 @@ export default function DispatchPage() {
             )}
           </section>
 
-          <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6">
+          <section id="sec-rents" className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 scroll-mt-4">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-slate-200">Активные и просроченные аренды</h2>
+              <h2 className="text-lg font-semibold text-slate-200">Аренды</h2>
               <Link
                 href="/admin/rents"
                 className="text-xs text-amber-500 hover:text-amber-400 transition-colors"
@@ -1584,89 +2032,39 @@ export default function DispatchPage() {
             ) : filteredActiveRents.length === 0 ? (
               <p className="text-slate-400 text-sm">Активных аренд нет</p>
             ) : (
-              <ul className="space-y-3">
-                {filteredActiveRents.map((rent) => {
-                  const overdue = new Date(rent.endDate) < new Date();
-                  return (
-                    <li
-                      key={rent.id}
-                      className={`border rounded-lg p-3 ${
-                        overdue
-                          ? 'bg-rose-950/20 border-rose-900'
-                          : 'bg-slate-950/50 border-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <p className="font-medium text-slate-100">
-                            <Link href={`/admin/clients/${rent.user.id}`} className="hover:text-cyan-400 transition-colors">
-                              {rent.user.name}
-                            </Link>
-                          </p>
-                          <p className="text-sm text-slate-400">{rent.user.phone}</p>
-                          <p className="text-xs text-slate-500 mt-1">
-                            {rent.bike.name}{rent.bike.externalId ? ` (ID: ${rent.bike.externalId})` : ''} · до {formatDate(rent.endDate)}
-                            {overdue && (
-                              <span className="ml-2 text-rose-400 font-medium">(просрочена)</span>
-                            )}
-                          </p>
-                          {(rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
-                            <p className="text-xs mt-0.5 text-rose-400 font-medium">
-                              Долг {formatMoney(Number(rent.debt))}
-                              {rent.debtDueDate ? ` до ${formatDate(rent.debtDueDate)}` : ''}
-                              {(rent.paidTotal ?? 0) > 0 && (
-                                <span className="text-slate-500 font-normal">
-                                  {' '}· внесено {formatMoney(Number(rent.paidTotal))}
-                                </span>
-                              )}
-                            </p>
-                          )}
-                          {(rent.penaltiesTotal ?? 0) > 0 && (
-                            <p className="text-xs mt-0.5 text-orange-400">
-                              Штрафы: {formatMoney(Number(rent.penaltiesTotal))}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex gap-2 shrink-0 flex-wrap justify-end items-start">
-                          <ContactLinks user={rent.user} />
-                          <a
-                            href={`/admin/documents?rentId=${rent.id}`}
-                            className="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
-                          >
-                            Док.
-                          </a>
-                          <button
-                            onClick={() => openPenalty(rent)}
-                            className="px-2.5 py-1.5 bg-orange-700 hover:bg-orange-600 text-white rounded text-xs transition-colors"
-                          >
-                            + Штраф
-                          </button>
-                          {(rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
-                            <button
-                              onClick={() => openPay(rent)}
-                              className="px-2.5 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded text-xs transition-colors"
-                            >
-                              + Оплата
-                            </button>
-                          )}
-                          <button
-                            onClick={() => completeRent(rent)}
-                            className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs transition-colors"
-                          >
-                            Завершить
-                          </button>
-                          <button
-                            onClick={() => extendRent(rent)}
-                            className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs transition-colors"
-                          >
-                            +1 день
-                          </button>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="space-y-4">
+                {overdueActiveRents.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold text-rose-400 uppercase tracking-wide mb-2">
+                      Просроченные · {overdueActiveRents.length}
+                    </p>
+                    <ul className="space-y-3">
+                      {overdueActiveRents.map(renderRentCard)}
+                    </ul>
+                  </div>
+                )}
+                {normalActiveRents.length > 0 && (
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">
+                        Активные · {normalActiveRents.length}
+                      </p>
+                      {normalActiveRents.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllActiveRents((v) => !v)}
+                          className="text-xs text-amber-500 hover:text-amber-400 transition-colors"
+                        >
+                          {showAllActiveRents ? 'Свернуть' : `Все ${normalActiveRents.length} ↓`}
+                        </button>
+                      )}
+                    </div>
+                    <ul className="space-y-3">
+                      {(showAllActiveRents ? normalActiveRents : normalActiveRents.slice(0, 3)).map(renderRentCard)}
+                    </ul>
+                  </div>
+                )}
+              </div>
             )}
           </section>
         </div>
@@ -1679,72 +2077,7 @@ export default function DispatchPage() {
           onNotice={setNotice}
         />
 
-        <section className={`border rounded-xl p-6 mb-8 ${
-          debtors.length > 0
-            ? 'bg-rose-950/20 border-rose-900/60'
-            : 'bg-slate-900/50 border-slate-800'
-        }`}>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold text-slate-200">Должники</h2>
-            {debtors.length > 0 && (
-              <span className="text-sm font-semibold text-rose-400">
-                Итого долг: {formatMoney(totalDebt)}
-              </span>
-            )}
-          </div>
-
-          {loading ? (
-            <p className="text-slate-400 text-sm">Загрузка...</p>
-          ) : debtors.length === 0 ? (
-            <p className="text-slate-400 text-sm">Просроченных долгов нет</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="text-xs text-slate-500 uppercase border-b border-slate-800">
-                    <th className="pb-2 pr-4 font-medium">Тип</th>
-                    <th className="pb-2 pr-4 font-medium">Клиент</th>
-                    <th className="pb-2 pr-4 font-medium">Предмет</th>
-                    <th className="pb-2 pr-4 font-medium">Срок был</th>
-                    <th className="pb-2 pr-4 font-medium">Просрочено</th>
-                    <th className="pb-2 font-medium text-right">Долг</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {debtors.map((d) => (
-                    <tr key={d.key} className="border-b border-slate-800/60 last:border-0">
-                      <td className="py-2.5 pr-4">
-                        <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                          d.kind === 'Аренда'
-                            ? 'bg-amber-500/15 text-amber-400'
-                            : d.kind === 'Доплата'
-                              ? 'bg-violet-500/15 text-violet-400'
-                              : 'bg-cyan-500/15 text-cyan-400'
-                        }`}>
-                          {d.kind}
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-4">
-                        <span className="text-slate-100 font-medium">{d.name}</span>
-                        {d.phone && <span className="block text-xs text-slate-400">{d.phone}</span>}
-                      </td>
-                      <td className="py-2.5 pr-4 text-slate-300">{d.target}</td>
-                      <td className="py-2.5 pr-4 text-slate-400 whitespace-nowrap">{formatDate(d.dueDate)}</td>
-                      <td className="py-2.5 pr-4 text-rose-400 font-medium whitespace-nowrap">
-                        {d.notOverdue ? '—' : `${d.daysOverdue} дн.`}
-                      </td>
-                      <td className="py-2.5 text-right text-rose-300 font-semibold whitespace-nowrap">
-                        {formatMoney(d.amount)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-8">
+        <div id="sec-returns" className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-8 scroll-mt-4">
           <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6">
             <h2 className="text-lg font-semibold text-slate-200 mb-4">Возвращаются сегодня</h2>
             {loading ? (
@@ -1868,7 +2201,7 @@ export default function DispatchPage() {
           </section>
         </div>
 
-        <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8">
+        <section id="sec-timeline" className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4">
           <h2 className="text-lg font-semibold text-slate-200 mb-1">Таймлайн загруженности на 14 дней</h2>
           <p className="text-xs text-slate-500 mb-4">Нажмите на день, чтобы увидеть все планируемые возвраты</p>
           {loading ? (
@@ -1973,10 +2306,21 @@ export default function DispatchPage() {
           )}
         </section>
 
-        <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-            <h2 className="text-lg font-semibold text-slate-200">Финансы</h2>
-            <div className="flex flex-wrap items-center gap-2">
+        <CollapsibleSection
+          id="sec-finance"
+          storageKey="finance"
+          title="Финансы и статистика"
+          defaultOpen={false}
+          className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4"
+          summary={
+            data && (
+              <span className={`text-xs font-semibold ${Number(data.stats.netProfitPeriod) >= 0 ? 'text-lime-400' : 'text-rose-400'}`}>
+                прибыль {formatMoney(Number(data.stats.netProfitPeriod))} за {periodDaysLabel} дн.
+              </span>
+            )
+          }
+          headerExtra={
+            <>
               <button
                 onClick={() => selectPresetDays(7)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
@@ -2022,9 +2366,9 @@ export default function DispatchPage() {
                   Показать
                 </button>
               </div>
-            </div>
-          </div>
-
+            </>
+          }
+        >
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-8">
             {loading
               ? Array.from({ length: 6 }).map((_, i) => (
@@ -2266,11 +2610,18 @@ export default function DispatchPage() {
               )}
             </div>
           </div>
-        </section>
+        </CollapsibleSection>
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6">
-            <h2 className="text-lg font-semibold text-slate-200 mb-4">Свободный транспорт</h2>
+        <div id="sec-fleet" className="grid grid-cols-1 xl:grid-cols-2 gap-6 scroll-mt-4">
+          <CollapsibleSection
+            storageKey="fleet-free"
+            title="Свободный транспорт"
+            defaultOpen={false}
+            className="bg-slate-900/50 border border-slate-800 rounded-xl p-6"
+            summary={
+              <span className="text-xs text-cyan-400 font-semibold">{filteredFreeBikes.length} байк.</span>
+            }
+          >
             {loading ? (
               <p className="text-slate-400 text-sm">Загрузка...</p>
             ) : filteredFreeBikes.length === 0 ? (
@@ -2321,10 +2672,19 @@ export default function DispatchPage() {
                 })}
               </ul>
             )}
-          </section>
+          </CollapsibleSection>
 
-          <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6">
-            <h2 className="text-lg font-semibold text-slate-200 mb-4">На сервисе</h2>
+          <CollapsibleSection
+            storageKey="fleet-service"
+            title="На сервисе"
+            defaultOpen={false}
+            className="bg-slate-900/50 border border-slate-800 rounded-xl p-6"
+            summary={
+              <span className={`text-xs font-semibold ${filteredMaintenanceBikes.length > 0 ? 'text-rose-300' : 'text-slate-500'}`}>
+                {filteredMaintenanceBikes.length} байк.
+              </span>
+            }
+          >
             {loading ? (
               <p className="text-slate-400 text-sm">Загрузка...</p>
             ) : filteredMaintenanceBikes.length === 0 ? (
@@ -2375,7 +2735,7 @@ export default function DispatchPage() {
                 })}
               </ul>
             )}
-          </section>
+          </CollapsibleSection>
         </div>
       </div>
 
@@ -2434,6 +2794,16 @@ export default function DispatchPage() {
                   </option>
                 )}
               </select>
+              {(convertingLead.bundleLabel || (convertingLead.bundleBatteryIds?.length ?? 0) > 0) && (
+                <p className="mt-2 text-xs text-amber-400">
+                  Комплект АКБ из заявки: {convertingLead.bundleLabel || `${convertingLead.bundleBatteryIds!.length} шт.`}
+                </p>
+              )}
+              {convertingLead.discountType && convertingLead.discountValue != null && (
+                <p className="mt-1 text-xs text-slate-500">
+                  Скидка по заявке: {Number(convertingLead.discountValue)}{convertingLead.discountType === 'PERCENT' ? '%' : ' ₽'} от ставки {Number(convertingLead.basePrice ?? 0).toLocaleString('ru-RU')} ₽
+                </p>
+              )}
             </div>
             )}
 

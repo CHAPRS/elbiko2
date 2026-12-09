@@ -21,6 +21,11 @@ interface Lead {
   batteryRentId?: number | null;
   rentDays?: number | null;
   totalPrice?: number | null;
+  basePrice?: number | null;
+  discountType?: string | null;
+  discountValue?: number | null;
+  bundleBatteryIds?: number[] | null;
+  bundleLabel?: string | null;
   startDate?: string | null;
   endDate?: string | null;
   createdAt: string;
@@ -392,6 +397,16 @@ export default function LeadsPage() {
                       Период: {new Date(selectedLead.startDate).toLocaleDateString('ru-RU')} — {new Date(selectedLead.endDate).toLocaleDateString('ru-RU')}
                       {selectedLead.rentDays ? ` (${selectedLead.rentDays} дн.)` : ''}
                       {selectedLead.totalPrice ? ` · ${Number(selectedLead.totalPrice).toLocaleString()} ₽` : ''}
+                    </p>
+                  )}
+                  {selectedLead.bundleLabel && (
+                    <p className="text-sm text-amber-400 mt-1">
+                      АКБ в комплекте: {selectedLead.bundleLabel}
+                    </p>
+                  )}
+                  {selectedLead.discountType && selectedLead.discountValue != null && (
+                    <p className="text-xs text-slate-500 mt-1">
+                      Ставка {Number(selectedLead.basePrice ?? 0).toLocaleString('ru-RU')} ₽ − скидка {Number(selectedLead.discountValue)}{selectedLead.discountType === 'PERCENT' ? '%' : ' ₽'}
                     </p>
                   )}
                   {selectedLead.processedAt && (

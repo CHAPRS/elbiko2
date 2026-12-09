@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { buildMaxLink } from '@/lib/messenger';
 import { TxJournal } from '@/components/admin/TxJournal';
+import CollapsibleSection from '@/components/admin/CollapsibleSection';
 
 export interface Battery {
   id: number;
@@ -551,10 +552,28 @@ export function BatterySection({ batteries, rents, onChanged, onError, onNotice 
     }
   };
 
-  return (
-    <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8">
-      <h2 className="text-lg font-semibold text-slate-200 mb-4">Аккумуляторы</h2>
+  const overdueRentsCount = rents.filter((r) => new Date(r.endDate) < new Date()).length;
 
+  return (
+    <>
+      <CollapsibleSection
+        id="sec-batteries"
+        storageKey="batteries"
+        title="Аккумуляторы"
+        defaultOpen={false}
+        className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4"
+        summary={
+          <span className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-sky-400 font-semibold">аренд {rents.length}</span>
+            <span className="text-cyan-300 font-semibold">свободно {freeBatteries.length}</span>
+            {overdueRentsCount > 0 && (
+              <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-800 text-rose-300 font-semibold">
+                просрочено {overdueRentsCount}
+              </span>
+            )}
+          </span>
+        }
+      >
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <div className="space-y-6">
           <div>
@@ -908,6 +927,7 @@ export function BatterySection({ batteries, rents, onChanged, onError, onNotice 
           </div>
         </div>
       </div>
+      </CollapsibleSection>
 
       {editBattery && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
@@ -1309,6 +1329,6 @@ export function BatterySection({ batteries, rents, onChanged, onError, onNotice 
           </div>
         </div>
       )}
-    </section>
+    </>
   );
 }

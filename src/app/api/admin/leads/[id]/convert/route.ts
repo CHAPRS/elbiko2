@@ -108,6 +108,13 @@ export async function POST(
       create: { phone: lead.phone, name: lead.name },
     });
 
+    // АКБ в комплекте: приоритет — body, иначе из заявки
+    const bundleIds = Array.isArray(body.bundleBatteryIds)
+      ? (body.bundleBatteryIds as unknown[]).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 2)
+      : Array.isArray(lead.bundleBatteryIds)
+        ? (lead.bundleBatteryIds as unknown[]).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 2)
+        : [];
+
     const rent = await createRent({
       userId: user.id,
       bikeId: targetBikeId,
@@ -115,6 +122,10 @@ export async function POST(
       endDate,
       days: rentDays,
       totalPrice,
+      basePrice: lead.basePrice ? Number(lead.basePrice) : null,
+      discountType: lead.discountType ?? null,
+      discountValue: lead.discountValue ? Number(lead.discountValue) : null,
+      bundleBatteryIds: bundleIds,
     });
 
     await upsertContactByPhone({

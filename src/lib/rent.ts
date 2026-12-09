@@ -9,10 +9,14 @@ interface CreateRentInput {
   startDate?: Date;
   endDate?: Date;
   totalPrice?: number;
+  basePrice?: number | null;
+  discountType?: string | null;
+  discountValue?: number | null;
+  bundleBatteryIds?: number[];
 }
 
 // Оформление аренды: бронь байка, запись аренды и ожидающий платёж создаются атомарно
-export async function createRent({ userId, bikeId, days, startDate, endDate, totalPrice: explicitTotalPrice }: CreateRentInput) {
+export async function createRent({ userId, bikeId, days, startDate, endDate, totalPrice: explicitTotalPrice, basePrice, discountType, discountValue, bundleBatteryIds }: CreateRentInput) {
   return prisma.$transaction(
     async (tx: Prisma.TransactionClient) => {
     const bike = await tx.bike.findUnique({ where: { id: bikeId } });
@@ -40,6 +44,27 @@ export async function createRent({ userId, bikeId, days, startDate, endDate, tot
 
     const totalPrice = explicitTotalPrice ?? Number(bike.pricePerDay) * rentDays;
 
+    // АКБ в комплекте: до 2 шт., должны быть свободны — занимаем вместе с байком
+    const bundleIds = (bundleBatteryIds ?? []).filter((id) => Number.isInteger(id) && id > 0).slice(0, 2);
+    let bundleBatteries: { id: number; status: string }[] = [];
+    if (bundleIds.length > 0) {
+      bundleBatteries = await tx.battery.findMany({
+        where: { id: { in: bundleIds } },
+        select: { id: true, status: true },
+      });
+      if (bundleBatteries.length !== bundleIds.length) {
+        throw new Error('Один из комплектных аккумуляторов не найден');
+      }
+      const busy = bundleBatteries.filter((b) => b.status !== 'FREE');
+      if (busy.length > 0) {
+        throw new Error('Комплектный аккумулятор недоступен: уже в аренде или на сервисе');
+      }
+      await tx.battery.updateMany({
+        where: { id: { in: bundleIds } },
+        data: { status: 'RENTED' },
+      });
+    }
+
     await tx.bike.update({
       where: { id: bike.id },
       data: { status: 'RENTED' },
@@ -52,8 +77,14 @@ export async function createRent({ userId, bikeId, days, startDate, endDate, tot
         startDate: start,
         endDate: finalEndDate,
         totalPrice,
+        basePrice: basePrice ?? null,
+        discountType: discountType ?? null,
+        discountValue: discountValue ?? null,
         isActive: true,
         status: 'ACTIVE',
+        ...(bundleIds.length > 0
+          ? { bundleBatteries: { connect: bundleIds.map((id) => ({ id })) } }
+          : {}),
       },
     });
 

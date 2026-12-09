@@ -133,6 +133,9 @@ export async function GET(request: Request) {
           user: userSelect,
           bike: bikeSelect,
           payment: true,
+          bundleBatteries: {
+            select: { id: true, name: true, serialNumber: true, capacityAh: true },
+          },
           rentTransactions: { select: { type: true, amount: true } },
         },
         orderBy: { endDate: 'asc' },

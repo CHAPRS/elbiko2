@@ -249,69 +249,48 @@ export default function LeadsPage() {
   if (isLoading) {
     leadRows.push(
       <tr key="loading" className="border-b border-slate-800">
-        <td colSpan={7} className="p-4 text-center text-slate-400">Загрузка данных...</td>
+        <td colSpan={6} className="p-4 text-center text-slate-400">Загрузка данных...</td>
       </tr>
     );
   } else if (leads.length === 0) {
     leadRows.push(
       <tr key="empty" className="border-b border-slate-800">
-        <td colSpan={7} className="p-4 text-center text-slate-400">Заявки не найдены</td>
+        <td colSpan={6} className="p-4 text-center text-slate-400">Заявки не найдены</td>
       </tr>
     );
   } else {
     leads.forEach((lead) => {
+      const itemText = isBatteryLead(lead)
+        ? (lead.battery ? `АКБ ${lead.battery.name}` : 'АКБ — не выбран')
+        : lead.bike
+        ? `${lead.bike.name}${lead.bike.externalId ? ` (ID: ${lead.bike.externalId})` : ''}`
+        : (lead.bikeName || '-');
+
       leadRows.push(
         <tr
           key={lead.id}
-          className={`border-b border-slate-800 hover:bg-slate-900/50 transition-colors ${
+          onClick={() => openLead(lead)}
+          title="Открыть заявку"
+          className={`border-b border-slate-800 hover:bg-slate-900/50 transition-colors cursor-pointer ${
             selectedLead?.id === lead.id ? 'bg-slate-900/70' : ''
           }`}
         >
-          <td className="p-4 font-medium text-white">{lead.id}</td>
-          <td className="p-4 text-white">{lead.name}</td>
-          <td className="p-4 text-slate-300">{lead.phone}</td>
-          <td className="p-4 text-slate-300">
-            {isBatteryLead(lead)
-              ? (lead.battery ? `АКБ ${lead.battery.name}` : 'АКБ — не выбран')
-              : lead.bike
-              ? `${lead.bike.name}${lead.bike.externalId ? ` (ID: ${lead.bike.externalId})` : ''}`
-              : (lead.bikeName || '-')}
+          <td className="px-4 py-3 font-medium text-white">{lead.id}</td>
+          <td className="px-4 py-3 text-white max-w-[140px] truncate" title={lead.name}>{lead.name}</td>
+          <td className="px-4 py-3 text-slate-300 whitespace-nowrap">{lead.phone}</td>
+          <td className="px-4 py-3 text-slate-300 max-w-[180px] truncate" title={itemText}>{itemText}</td>
+          <td className="px-4 py-3 text-slate-400 text-xs whitespace-nowrap">
+            {new Date(lead.createdAt).toLocaleString('ru-RU', {
+              day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+            })}
           </td>
-          <td className="p-4 text-slate-400 text-xs whitespace-nowrap">
-            {new Date(lead.createdAt).toLocaleString('ru-RU')}
-          </td>
-          <td className="p-4 text-sm">
-            <span className={`px-2 py-1 rounded text-xs ${STATUS_BADGE[lead.status]}`}>
+          <td className="px-4 py-3 text-sm">
+            <span className={`px-2 py-1 rounded text-xs whitespace-nowrap ${STATUS_BADGE[lead.status]}`}>
               {LEAD_STATUS_LABELS[lead.status] ?? lead.status}
             </span>
             {(lead.rentId || lead.batteryRentId) && (
-              <span className="ml-2 text-xs text-slate-400">аренда №{lead.rentId ?? lead.batteryRentId}</span>
+              <span className="block text-xs text-slate-400 mt-1">аренда №{lead.rentId ?? lead.batteryRentId}</span>
             )}
-          </td>
-          <td className="p-4 text-right space-x-2 whitespace-nowrap">
-            <button
-              onClick={() => openLead(lead)}
-              className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
-            >
-              Открыть
-            </button>
-            <select
-              value={lead.status}
-              onChange={(e) => handleStatusChange(lead.id, e.target.value as LeadStatus, lead.rejectReason || undefined)}
-              className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white"
-            >
-              {LEAD_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {LEAD_STATUS_LABELS[status]}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => handleDelete(lead.id)}
-              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded text-xs transition-colors"
-            >
-              Удалить
-            </button>
           </td>
         </tr>
       );
@@ -372,7 +351,6 @@ export default function LeadsPage() {
                   <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Предмет</th>
                   <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Создана</th>
                   <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Статус</th>
-                  <th className="p-4 text-right text-xs font-semibold text-slate-400 uppercase tracking-wider">Действия</th>
                 </tr>
               </thead>
               <tbody>{leadRows}</tbody>
@@ -436,7 +414,7 @@ export default function LeadsPage() {
                   />
                 </div>
 
-                <div className="flex gap-2 flex-wrap">
+                <div className="flex gap-2 flex-wrap items-center">
                   <button
                     onClick={handleSaveDetails}
                     className="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs transition-colors"
@@ -454,6 +432,23 @@ export default function LeadsPage() {
                     className="px-3 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs transition-colors"
                   >
                     Отклонить
+                  </button>
+                  <select
+                    value={selectedLead.status}
+                    onChange={(e) => handleStatusChange(selectedLead.id, e.target.value as LeadStatus, selectedLead.rejectReason || undefined)}
+                    className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-2 text-xs text-white"
+                  >
+                    {LEAD_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {LEAD_STATUS_LABELS[status]}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={() => handleDelete(selectedLead.id)}
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-rose-400 border border-rose-900 rounded-lg text-xs transition-colors"
+                  >
+                    Удалить
                   </button>
                 </div>
 

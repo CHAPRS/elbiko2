@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { LeadForm } from '@/components/admin/LeadForm';
 import { MileagePrompt } from '@/components/admin/MileagePrompt';
 import { BuyoutSection, Buyout } from '@/components/admin/BuyoutSection';
 import { BatterySection, Battery, BatteryRent } from '@/components/admin/BatterySection';
@@ -1680,15 +1679,6 @@ export default function DispatchPage() {
               )}
             </div>
           )}
-        </section>
-
-        <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8">
-          <h2 className="text-lg font-semibold text-slate-200 mb-4">Новая заявка</h2>
-          <LeadForm
-            bikes={data?.freeBikes ?? []}
-            batteries={(data?.batteries ?? []).filter((b) => b.status === 'FREE')}
-            onSuccess={() => fetchDashboard()}
-          />
         </section>
 
         <section id="sec-ops" className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4">

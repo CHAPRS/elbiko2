@@ -31,7 +31,7 @@ export async function GET(
       return NextResponse.json({ error: 'Велосипед не найден' }, { status: 404 });
     }
 
-    const [rents, service, parts] = await Promise.all([
+    const [rents, service, parts, mileageLogs] = await Promise.all([
       prisma.rent.findMany({
         where: { bikeId },
         include: {
@@ -48,6 +48,10 @@ export async function GET(
         include: { part: { select: { id: true, name: true, unit: true } } },
         orderBy: { createdAt: 'desc' },
       }),
+      prisma.mileageLog.findMany({
+        where: { bikeId, note: { not: null } },
+        orderBy: { createdAt: 'desc' },
+      }),
     ]);
 
     const serviceTotal = service.reduce(
@@ -55,7 +59,7 @@ export async function GET(
       0
     );
 
-    return NextResponse.json({ bike, rents, service, parts, serviceTotal });
+    return NextResponse.json({ bike, rents, service, parts, mileageLogs, serviceTotal });
   } catch (error) {
     console.error('Ошибка GET /api/admin/bikes/[id]/history:', error);
     return NextResponse.json(

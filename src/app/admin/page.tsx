@@ -68,6 +68,13 @@ interface HistoryPart {
   part: { id: number; name: string; unit: string };
 }
 
+interface HistoryMileageLog {
+  id: number;
+  mileage: number;
+  note: string | null;
+  createdAt: string;
+}
+
 interface BikeHistory {
   bike: {
     id: number;
@@ -79,7 +86,15 @@ interface BikeHistory {
   rents: HistoryRent[];
   service: HistoryService[];
   parts: HistoryPart[];
+  mileageLogs: HistoryMileageLog[];
   serviceTotal: number;
+}
+
+interface ServiceForm {
+  works: string;
+  date: string;
+  cost: string;
+  category: 'REPAIR' | 'SERVICE';
 }
 
 const EMPTY_FORM: BikeForm = {
@@ -156,6 +171,14 @@ export default function AdminPage() {
   const [history, setHistory] = useState<BikeHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyTab, setHistoryTab] = useState<HistoryTab>('rents');
+  const [svcFormOpen, setSvcFormOpen] = useState(false);
+  const [svcSaving, setSvcSaving] = useState(false);
+  const [svcForm, setSvcForm] = useState<ServiceForm>({
+    works: '',
+    date: '',
+    cost: '',
+    category: 'REPAIR',
+  });
 
   const fetchBikes = useCallback(async () => {
     try {
@@ -321,10 +344,7 @@ export default function AdminPage() {
     }
   };
 
-  const openHistory = async (bike: Bike) => {
-    setHistoryBike(bike);
-    setHistory(null);
-    setHistoryTab('rents');
+  const loadHistory = async (bike: Bike) => {
     setHistoryLoading(true);
     try {
       const res = await fetch(`/api/admin/bikes/${bike.id}/history`);
@@ -342,10 +362,107 @@ export default function AdminPage() {
     }
   };
 
+  const openHistory = (bike: Bike) => {
+    setHistoryBike(bike);
+    setHistory(null);
+    setHistoryTab('rents');
+    setSvcFormOpen(false);
+    setSvcForm({
+      works: '',
+      date: new Date().toISOString().slice(0, 10),
+      cost: '',
+      category: 'REPAIR',
+    });
+    loadHistory(bike);
+  };
+
+  // Ручная запись о ремонте/ТО: со стоимостью — расход в «Прочих операциях»,
+  // без стоимости — запись в журнал пробега байка.
+  const submitServiceRecord = async () => {
+    const bike = historyBike;
+    if (!bike) return;
+    const works = svcForm.works.trim();
+    if (!works) {
+      setError('Укажите, какие работы проведены');
+      return;
+    }
+    if (!svcForm.date) {
+      setError('Укажите дату');
+      return;
+    }
+    const cost = Number(svcForm.cost);
+    const isoDate = new Date(`${svcForm.date}T12:00:00`).toISOString();
+    setSvcSaving(true);
+    try {
+      if (Number.isFinite(cost) && cost > 0) {
+        const res = await fetch('/api/admin/finance', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'EXPENSE',
+            title: works,
+            amount: cost,
+            category: svcForm.category,
+            bikeId: bike.id,
+            createdAt: isoDate,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          setError(json.error || 'Не удалось сохранить запись');
+          return;
+        }
+      } else {
+        if (bike.mileage == null) {
+          setError('Без стоимости запись идёт в журнал пробега — укажите стоимость или сначала задайте пробег байка');
+          return;
+        }
+        const res = await fetch(`/api/admin/bikes/${bike.id}/mileage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mileage: bike.mileage,
+            note: `${svcForm.category === 'SERVICE' ? 'ТО' : 'Ремонт'}: ${works}`,
+            createdAt: isoDate,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          setError(json.error || 'Не удалось сохранить запись');
+          return;
+        }
+      }
+      setSvcForm({
+        works: '',
+        date: new Date().toISOString().slice(0, 10),
+        cost: '',
+        category: 'REPAIR',
+      });
+      setSvcFormOpen(false);
+      setError(null);
+      await loadHistory(bike);
+    } catch {
+      setError('Нет связи с сервером');
+    } finally {
+      setSvcSaving(false);
+    }
+  };
+
   const stats = BIKE_STATUSES.map((status) => ({
     status,
     count: bikes.filter((bike) => bike.status === status).length,
   }));
+
+  // Лента «Ремонт и ТО»: финансовые операции + записи журнала пробега, по дате
+  const serviceItems: Array<
+    | { key: string; date: string; kind: 'tx'; tx: HistoryService }
+    | { key: string; date: string; kind: 'log'; log: HistoryMileageLog }
+  > = history
+    ? [
+        ...history.service.map((tx) => ({ key: `tx-${tx.id}`, date: tx.createdAt, kind: 'tx' as const, tx })),
+        ...history.mileageLogs.map((log) => ({ key: `log-${log.id}`, date: log.createdAt, kind: 'log' as const, log })),
+      ].sort((a, b) => +new Date(b.date) - +new Date(a.date))
+    : [];
 
   const bikeRows: React.ReactElement[] = [];
 
@@ -766,43 +883,137 @@ export default function AdminPage() {
 
             {!historyLoading && history && historyTab === 'service' && (
               <div className="space-y-2">
-                {history.service.length > 0 && (
-                  <div className="flex justify-between items-center px-4 py-2 mb-1 rounded-lg bg-slate-800/60 text-sm">
-                    <span className="text-slate-300">Всего расходов на ремонт и ТО</span>
-                    <span className="text-rose-400 font-semibold">
-                      {history.serviceTotal.toLocaleString('ru-RU')} ₽
-                    </span>
-                  </div>
-                )}
-                {history.service.length === 0 && (
-                  <div className="py-6 text-center text-slate-500">
-                    Записей нет — ремонт и ТО попадают сюда из «Прочих операций» с привязкой к байку
-                  </div>
-                )}
-                {history.service.map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="bg-slate-950/50 border border-slate-800 rounded-lg px-4 py-3"
+                <div className="flex items-center justify-between gap-3 mb-1">
+                  {history.service.length > 0 ? (
+                    <div className="flex-1 flex justify-between items-center px-4 py-2 rounded-lg bg-slate-800/60 text-sm">
+                      <span className="text-slate-300">Всего расходов на ремонт и ТО</span>
+                      <span className="text-rose-400 font-semibold">
+                        {history.serviceTotal.toLocaleString('ru-RU')} ₽
+                      </span>
+                    </div>
+                  ) : (
+                    <span />
+                  )}
+                  <button
+                    onClick={() => setSvcFormOpen((v) => !v)}
+                    className="px-3 py-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-medium transition-colors shrink-0"
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className={`px-2 py-0.5 rounded text-xs whitespace-nowrap ${SERVICE_CATEGORY_BADGE[tx.category ?? ''] ?? 'bg-slate-800 text-slate-300 border border-slate-700'}`}>
-                          {SERVICE_CATEGORY_LABELS[tx.category ?? ''] ?? 'Прочее'}
-                        </span>
-                        <span className="text-white font-medium truncate">{tx.title}</span>
+                    {svcFormOpen ? 'Скрыть форму' : '＋ Добавить запись'}
+                  </button>
+                </div>
+
+                {svcFormOpen && (
+                  <div className="bg-slate-950/70 border border-slate-700 rounded-lg p-4 space-y-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">
+                        Какие работы проведены
+                      </label>
+                      <input
+                        type="text"
+                        value={svcForm.works}
+                        onChange={(e) => setSvcForm({ ...svcForm, works: e.target.value })}
+                        placeholder="Например: замена колодок, регулировка тормозов"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-400 mb-1">Дата</label>
+                        <input
+                          type="date"
+                          value={svcForm.date}
+                          onChange={(e) => setSvcForm({ ...svcForm, date: e.target.value })}
+                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                        />
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-xs text-slate-500">{formatDate(tx.createdAt)}</span>
-                        <span className="text-rose-400 font-medium whitespace-nowrap">
-                          −{Number(tx.amount).toLocaleString('ru-RU')} ₽
-                        </span>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-400 mb-1">Категория</label>
+                        <select
+                          value={svcForm.category}
+                          onChange={(e) => setSvcForm({ ...svcForm, category: e.target.value as 'REPAIR' | 'SERVICE' })}
+                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                        >
+                          <option value="REPAIR">Ремонт</option>
+                          <option value="SERVICE">ТО</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-400 mb-1">
+                          Стоимость, ₽ (необязательно)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={svcForm.cost}
+                          onChange={(e) => setSvcForm({ ...svcForm, cost: e.target.value })}
+                          placeholder="0"
+                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                        />
                       </div>
                     </div>
-                    {tx.comment && (
-                      <div className="text-xs text-slate-400 mt-1">{tx.comment}</div>
-                    )}
+                    <p className="text-xs text-slate-500">
+                      Со стоимостью — расход в «Прочих операциях» и истории. Без стоимости — запись
+                      в журнале работ байка (нужен указанный пробег).
+                    </p>
+                    <button
+                      onClick={submitServiceRecord}
+                      disabled={svcSaving}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-sm font-medium transition-colors"
+                    >
+                      {svcSaving ? 'Сохранение...' : 'Сохранить запись'}
+                    </button>
                   </div>
-                ))}
+                )}
+
+                {serviceItems.length === 0 && (
+                  <div className="py-6 text-center text-slate-500">
+                    Записей нет — добавьте вручную или через «Прочие операции» с привязкой к байку
+                  </div>
+                )}
+                {serviceItems.map((item) =>
+                  item.kind === 'tx' ? (
+                    <div
+                      key={item.key}
+                      className="bg-slate-950/50 border border-slate-800 rounded-lg px-4 py-3"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`px-2 py-0.5 rounded text-xs whitespace-nowrap ${SERVICE_CATEGORY_BADGE[item.tx.category ?? ''] ?? 'bg-slate-800 text-slate-300 border border-slate-700'}`}>
+                            {SERVICE_CATEGORY_LABELS[item.tx.category ?? ''] ?? 'Прочее'}
+                          </span>
+                          <span className="text-white font-medium truncate">{item.tx.title}</span>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="text-xs text-slate-500">{formatDate(item.tx.createdAt)}</span>
+                          <span className="text-rose-400 font-medium whitespace-nowrap">
+                            −{Number(item.tx.amount).toLocaleString('ru-RU')} ₽
+                          </span>
+                        </div>
+                      </div>
+                      {item.tx.comment && (
+                        <div className="text-xs text-slate-400 mt-1">{item.tx.comment}</div>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      key={item.key}
+                      className="bg-slate-950/50 border border-slate-800 rounded-lg px-4 py-3"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="px-2 py-0.5 rounded text-xs whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700">
+                            Запись
+                          </span>
+                          <span className="text-white font-medium truncate">{item.log.note}</span>
+                        </div>
+                        <span className="text-xs text-slate-500 shrink-0">{formatDate(item.log.createdAt)}</span>
+                      </div>
+                      <div className="text-xs text-slate-500 mt-1">
+                        пробег {item.log.mileage.toLocaleString('ru-RU')} км
+                      </div>
+                    </div>
+                  )
+                )}
               </div>
             )}
 

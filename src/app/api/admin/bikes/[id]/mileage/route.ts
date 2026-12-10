@@ -37,9 +37,14 @@ export async function POST(
     const note =
       typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
 
+    const createdAt =
+      body.createdAt && !Number.isNaN(new Date(body.createdAt).getTime())
+        ? new Date(body.createdAt)
+        : null;
+
     const log = await prisma.$transaction(async (tx) => {
       const created = await tx.mileageLog.create({
-        data: { bikeId, mileage, note },
+        data: { bikeId, mileage, note, ...(createdAt ? { createdAt } : {}) },
       });
       await tx.bike.update({
         where: { id: bikeId },

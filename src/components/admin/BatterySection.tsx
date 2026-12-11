@@ -1249,7 +1249,7 @@ export function BatterySection({ batteries, rents, onChanged, onError, onNotice 
 
       {editRent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
             <h2 className="mb-2 text-lg font-semibold text-slate-100">
               Редактировать аренду АКБ #{editRent.id}
             </h2>
@@ -1298,17 +1298,17 @@ export function BatterySection({ batteries, rents, onChanged, onError, onNotice 
               </div>
             </div>
 
-            <div className="mb-4">
-              <label className="block text-xs font-medium text-slate-400 mb-2">
+            <details className="mb-4">
+              <summary className="mb-2 cursor-pointer select-none text-xs font-medium text-slate-400 hover:text-slate-300">
                 Журнал операций
-              </label>
+              </summary>
               <TxJournal
                 listUrl={`/api/admin/battery-rent-transactions?batteryRentId=${editRent.id}`}
                 itemUrl={(id) => `/api/admin/battery-rent-transactions/${id}`}
                 onChanged={onChanged}
                 onTotals={(t) => setEditTotal(String(t.totalPrice))}
               />
-            </div>
+            </details>
 
             <div className="flex gap-3">
               <button

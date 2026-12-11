@@ -172,8 +172,10 @@
 - Схема на проде синхронизирована (`db push` → `in sync`): `Part`, `PartTransaction`, `Battery` (+`imageUrl`, `pricePerWeek`), `BatteryRent`, `BatteryRentTransaction`, `Rent.debtDueDate`, `MiscTransaction.category`, `Bike.serviceIntervalKm`, `Bike.lastServiceMileage`.
 - Backfill на проде: «создано 0, пропущено 12 из 12» — журнал полный.
 - **Диск `/dev/vda2` 9.8G — критически мал, был инцидент «disk is full».** Карта расхода (2026-10-05): swap-файлы `/swapfile`+`/swap2`+`/swapfile2` = 2.5G (не трогать, RAM ограничена), `/usr` 3.3G, `node_modules` 1.4G, `.next` ~636M (из них `cache/webpack` ~466M — мусор для рантайма), `/var/lib/apt` ~391M, `/var/log/journal` ~137M (поставлен лимит `SystemMaxUse=50M`), `.git` ~118M.
-- **RAM мало: билды периодически убивает SIGKILL (OOM)** — решается swapfile; билдить отсоединённо (`nohup`/`screen`), SSH-сессии рвутся.
-- Безопасная чистка: `rm -rf /var/www/elbiko/.next/cache`, `journalctl --vacuum-size=30M`, `apt clean` + `rm -rf /var/lib/apt/lists/*` + `apt autoremove --purge` (когда apt не залочен unattended-upgrades), `git gc --prune=now`.
+- **RAM мало: билды периодически убивает SIGKILL (OOM)** — решается swapfile; билдить отсоединённо (`setsid`/`nohup`), SSH-сессии рвутся. `nohup` не спасает от SIGHUP-обрыва SSH — использовать `setsid bash -c '...' > log 2>&1 < /dev/null &`.
+- **Диск 9.8G впритык → ИНЦИДЕНТ 11.12.2026: диск 100% → симптом «всё читается, но ничего не сохраняется + секции диспетчерской не догружаются»** (MySQL не может писать/создавать temp-таблицы, INSERT висит). Диагностика: `df -h`, прямой write-тест `mysql ... -e "INSERT ... SELECT 'DB_WRITE_OK'"`. Жирные потребители тогда: `/var/www/elbiko/.next/cache` 653M (кеш сборки, рантайму не нужен — удалять), `/var/log/btmp` 277M (брутфорс-атаки на SSH — `truncate -s 0`), `/var/lib/apt/lists` ~300M (`rm -rf .../lists/*`). Защита поставлена: journald `SystemMaxUse=100M` в `/etc/systemd/journald.conf.d/00-size.conf`, `maxsize 20M` в `/etc/logrotate.d/btmp`. Swap: `/swapfile` 1G + `/swapfile2` 512M — не удалять, на них держатся билды.
+- linux-firmware НЕ удалять: `apt purge linux-firmware` тянет за собой `linux-image-generic` + `linux-image-extra-virtual` — убьёт сервер после ребута.
+- Безопасная чистка: `rm -rf /var/www/elbiko/.next/cache`, `truncate -s 0 /var/log/btmp /var/log/nginx/access.log`, `journalctl --vacuum-size=50M`, `apt clean` + `rm -rf /var/lib/apt/lists/*` + `apt autoremove --purge`, `rm -rf /var/crash/*`, `git gc --prune=now`.
 
 ### Деплой
 

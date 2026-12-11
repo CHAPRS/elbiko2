@@ -748,7 +748,7 @@ export default function RentsPage() {
         {/* Модал редактирования аренды */}
         {editingRent && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-            <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+            <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
               <h2 className="mb-4 text-lg font-semibold text-slate-100">
                 Редактирование аренды #{editingRent.id}
               </h2>
@@ -877,17 +877,17 @@ export default function RentsPage() {
                 />
               </div>
 
-              <div className="mb-4">
-                <label className="mb-2 block text-xs font-medium text-slate-400">
+              <details className="mb-4">
+                <summary className="mb-2 cursor-pointer select-none text-xs font-medium text-slate-400 hover:text-slate-300">
                   Журнал операций
-                </label>
+                </summary>
                 <TxJournal
                   listUrl={`/api/admin/rent-transactions?rentId=${editingRent.id}`}
                   itemUrl={(id) => `/api/admin/rent-transactions/${id}`}
                   onChanged={fetchRents}
                   onTotals={(t) => setEditPrice(String(t.totalPrice))}
                 />
-              </div>
+              </details>
 
               <div className="flex justify-end gap-2">
                 <button

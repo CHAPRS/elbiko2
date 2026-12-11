@@ -139,7 +139,7 @@ export function TxJournal({
       {items && items.length === 0 ? (
         <p className="text-xs text-slate-500">Операций пока нет.</p>
       ) : (
-        <ul className="space-y-1.5">
+        <ul className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
           {items!.map((t) => (
             <li
               key={t.id}

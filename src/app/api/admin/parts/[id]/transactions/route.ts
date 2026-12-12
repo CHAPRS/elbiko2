@@ -26,10 +26,12 @@ export async function GET(
   }
 }
 
-// POST - Движение по складу: IN (приход), OUT (списание/установка), ADJUST (корректировка)
+// POST - Движение по складу: IN (приход), OUT (списание/установка), ADJUST (корректировка), SALE (продажа)
 // kind=IN:    qty>0, price — цена закупки за ед. Расходом НЕ считается (запас — актив).
 // kind=OUT:   qty>0, <= остатка; создаёт MiscTransaction EXPENSE (категория PARTS) на байк.
 // kind=ADJUST: qty — дельта со знаком (+/-), итоговый остаток не может быть < 0.
+// kind=SALE:  qty>0, <= остатка; создаёт MiscTransaction INCOME (категория PARTS);
+//             price — цена продажи за ед. (если пусто — берётся retailPrice позиции).
 export async function POST(
   request: Request,
   { params }: { params: { id: string } }
@@ -37,9 +39,9 @@ export async function POST(
   try {
     const id = Number(params.id);
     const body = await request.json();
-    const { kind, qty, price, bikeId, comment } = body;
+    const { kind, qty, price, bikeId, method, comment } = body;
 
-    if (!['IN', 'OUT', 'ADJUST'].includes(kind)) {
+    if (!['IN', 'OUT', 'ADJUST', 'SALE'].includes(kind)) {
       return NextResponse.json(
         { error: 'Некорректный тип операции' },
         { status: 400 }
@@ -58,7 +60,7 @@ export async function POST(
         { status: 400 }
       );
     }
-    if ((kind === 'IN' || kind === 'OUT') && qtyNum <= 0) {
+    if ((kind === 'IN' || kind === 'OUT' || kind === 'SALE') && qtyNum <= 0) {
       return NextResponse.json(
         { error: 'Количество должно быть больше нуля' },
         { status: 400 }
@@ -77,13 +79,28 @@ export async function POST(
       priceNum = Math.round(v * 100) / 100;
     }
 
+    // Продажа: цена обязательна — из запроса или розничная цена позиции
+    if (kind === 'SALE') {
+      if (priceNum === null && part.retailPrice != null) {
+        priceNum = Number(part.retailPrice);
+      }
+      if (priceNum === null || priceNum <= 0) {
+        return NextResponse.json(
+          { error: 'Укажите цену продажи (или задайте розничную цену в карточке позиции)' },
+          { status: 400 }
+        );
+      }
+    }
+
+    const methodNum = ['CASH', 'SBP', 'CARD', 'TRANSFER'].includes(method) ? method : null;
+
     const currentStock = Number(part.stockQty);
     let newStock: number;
     let bikeIdNum: number | null = null;
 
     if (kind === 'IN') {
       newStock = currentStock + qtyNum;
-    } else if (kind === 'OUT') {
+    } else if (kind === 'OUT' || kind === 'SALE') {
       if (qtyNum > currentStock + 0.0001) {
         return NextResponse.json(
           { error: `Недостаточно на складе: доступно ${currentStock} ${part.unit}` },
@@ -92,7 +109,7 @@ export async function POST(
       }
       newStock = Math.round((currentStock - qtyNum) * 100) / 100;
 
-      if (bikeId !== undefined && bikeId !== null && bikeId !== '') {
+      if (kind === 'OUT' && bikeId !== undefined && bikeId !== null && bikeId !== '') {
         bikeIdNum = Number(bikeId);
         const bike = await prisma.bike.findUnique({ where: { id: bikeIdNum } });
         if (!bike) {
@@ -122,6 +139,21 @@ export async function POST(
             amount: Math.round(qtyNum * priceNum * 100) / 100,
             category: 'PARTS',
             bikeId: bikeIdNum,
+            comment: comment ? String(comment).trim() : null,
+          },
+        });
+        miscTxId = misc.id;
+      }
+
+      // SALE → доход от перепродажи запчасти
+      if (kind === 'SALE') {
+        const misc = await tx.miscTransaction.create({
+          data: {
+            kind: 'INCOME',
+            title: `Продажа: ${part.name}`,
+            amount: Math.round(qtyNum * priceNum! * 100) / 100,
+            method: methodNum,
+            category: 'PARTS',
             comment: comment ? String(comment).trim() : null,
           },
         });

@@ -11,6 +11,7 @@ interface Part {
   stockQty: number;
   minQty?: number | null;
   lastPrice?: number | null;
+  retailPrice?: number | null;
   comment?: string | null;
   _count?: { transactions: number };
 }
@@ -37,12 +38,14 @@ const KIND_LABELS: Record<string, string> = {
   IN: 'Приход',
   OUT: 'Списание',
   ADJUST: 'Корректировка',
+  SALE: 'Продажа',
 };
 
 const KIND_COLORS: Record<string, string> = {
   IN: 'text-emerald-400',
   OUT: 'text-rose-400',
   ADJUST: 'text-amber-400',
+  SALE: 'text-violet-400',
 };
 
 const formatMoney = (n: number) => `${n.toLocaleString('ru-RU')} ₽`;
@@ -64,14 +67,16 @@ export default function PartsPage() {
   const [formCategory, setFormCategory] = useState('');
   const [formUnit, setFormUnit] = useState('шт');
   const [formMinQty, setFormMinQty] = useState('');
+  const [formRetailPrice, setFormRetailPrice] = useState('');
   const [formComment, setFormComment] = useState('');
   const [formBusy, setFormBusy] = useState(false);
 
   const [txPart, setTxPart] = useState<Part | null>(null);
-  const [txKind, setTxKind] = useState<'IN' | 'OUT' | 'ADJUST'>('IN');
+  const [txKind, setTxKind] = useState<'IN' | 'OUT' | 'ADJUST' | 'SALE'>('IN');
   const [txQty, setTxQty] = useState('');
   const [txNewStock, setTxNewStock] = useState('');
   const [txPrice, setTxPrice] = useState('');
+  const [txMethod, setTxMethod] = useState('');
   const [txBikeId, setTxBikeId] = useState('');
   const [txComment, setTxComment] = useState('');
   const [txBusy, setTxBusy] = useState(false);
@@ -111,6 +116,7 @@ export default function PartsPage() {
     setFormCategory(part === 'new' ? '' : part.category ?? '');
     setFormUnit(part === 'new' ? 'шт' : part.unit);
     setFormMinQty(part === 'new' ? '' : part.minQty != null ? String(part.minQty) : '');
+    setFormRetailPrice(part === 'new' ? '' : part.retailPrice != null ? String(part.retailPrice) : '');
     setFormComment(part === 'new' ? '' : part.comment ?? '');
     setError(null);
     setNotice(null);
@@ -134,6 +140,7 @@ export default function PartsPage() {
           category: formCategory || null,
           unit: formUnit || 'шт',
           minQty: formMinQty === '' ? null : Number(formMinQty),
+          retailPrice: formRetailPrice === '' ? null : Number(formRetailPrice),
           comment: formComment || null,
         }),
       });
@@ -162,12 +169,14 @@ export default function PartsPage() {
     }
   };
 
-  const openTx = (part: Part, kind: 'IN' | 'OUT' | 'ADJUST') => {
+  const openTx = (part: Part, kind: 'IN' | 'OUT' | 'ADJUST' | 'SALE') => {
     setTxPart(part);
     setTxKind(kind);
     setTxQty('');
     setTxNewStock(String(Number(part.stockQty)));
-    setTxPrice(part.lastPrice != null ? String(part.lastPrice) : '');
+    const priceDefault = kind === 'SALE' && part.retailPrice != null ? part.retailPrice : part.lastPrice;
+    setTxPrice(priceDefault != null ? String(priceDefault) : '');
+    setTxMethod('');
     setTxBikeId('');
     setTxComment('');
     setError(null);
@@ -195,6 +204,10 @@ export default function PartsPage() {
         return;
       }
     }
+    if (txKind === 'SALE' && (!Number.isFinite(Number(txPrice)) || Number(txPrice) <= 0)) {
+      setError('Укажите цену продажи');
+      return;
+    }
 
     setTxBusy(true);
     setError(null);
@@ -206,6 +219,7 @@ export default function PartsPage() {
           kind: txKind,
           qty: qtyVal,
           price: txPrice === '' ? undefined : Number(txPrice),
+          method: txKind === 'SALE' && txMethod ? txMethod : undefined,
           bikeId: txKind === 'OUT' && txBikeId ? Number(txBikeId) : undefined,
           comment: txComment || undefined,
         }),
@@ -215,7 +229,7 @@ export default function PartsPage() {
         setError(data.error || 'Не удалось провести операцию');
         return;
       }
-      const labels: Record<string, string> = { IN: 'Приход проведён', OUT: 'Списание проведено', ADJUST: 'Остаток скорректирован' };
+      const labels: Record<string, string> = { IN: 'Приход проведён', OUT: 'Списание проведено', ADJUST: 'Остаток скорректирован', SALE: 'Продажа проведена' };
       setNotice(labels[txKind]);
       setTxPart(null);
       if (historyId) toggleHistory({ id: historyId } as Part, true);
@@ -319,15 +333,16 @@ export default function PartsPage() {
                   <th className="p-4">Категория</th>
                   <th className="p-4">Остаток</th>
                   <th className="p-4">Цена закупки</th>
+                  <th className="p-4">Розничная</th>
                   <th className="p-4">Сумма</th>
                   <th className="p-4 text-right">Действия</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {loading ? (
-                  <tr><td colSpan={7} className="p-8 text-center text-slate-400">Загрузка...</td></tr>
+                  <tr><td colSpan={8} className="p-8 text-center text-slate-400">Загрузка...</td></tr>
                 ) : visibleParts.length === 0 ? (
-                  <tr><td colSpan={7} className="p-8 text-center text-slate-400">
+                  <tr><td colSpan={8} className="p-8 text-center text-slate-400">
                     {parts.length === 0
                       ? 'Склад пуст — добавьте первую позицию'
                       : 'Нет позиций ниже минимального остатка'}
@@ -351,6 +366,7 @@ export default function PartsPage() {
                           )}
                         </td>
                         <td className="p-4 text-slate-300">{p.lastPrice != null ? formatMoney(Number(p.lastPrice)) : '—'}</td>
+                        <td className="p-4 text-violet-300">{p.retailPrice != null ? formatMoney(Number(p.retailPrice)) : '—'}</td>
                         <td className="p-4 text-amber-400">{formatMoney(stockValue(p))}</td>
                         <td className="p-4 text-right space-x-1 whitespace-nowrap">
                           <button
@@ -364,6 +380,12 @@ export default function PartsPage() {
                             className="px-2 py-1 bg-cyan-700 hover:bg-cyan-600 text-white rounded text-xs transition-colors"
                           >
                             − Списать
+                          </button>
+                          <button
+                            onClick={() => openTx(p, 'SALE')}
+                            className="px-2 py-1 bg-violet-700 hover:bg-violet-600 text-white rounded text-xs transition-colors"
+                          >
+                            ₽ Продать
                           </button>
                           <button
                             onClick={() => openTx(p, 'ADJUST')}
@@ -393,7 +415,7 @@ export default function PartsPage() {
                       </tr>
                       {historyId === p.id && (
                         <tr>
-                          <td colSpan={7} className="p-0 bg-slate-950/60">
+                          <td colSpan={8} className="p-0 bg-slate-950/60">
                             <div className="p-4">
                               <h4 className="text-xs font-semibold text-slate-400 uppercase mb-2">История движений</h4>
                               {historyLoading ? (
@@ -420,7 +442,7 @@ export default function PartsPage() {
                                           {KIND_LABELS[t.kind] || t.kind}
                                         </td>
                                         <td className="py-2 text-slate-200">
-                                          {t.kind === 'ADJUST' && Number(t.qty) > 0 ? '+' : t.kind === 'OUT' ? '−' : ''}
+                                          {t.kind === 'ADJUST' && Number(t.qty) > 0 ? '+' : (t.kind === 'OUT' || t.kind === 'SALE') ? '−' : ''}
                                           {formatQty(Math.abs(Number(t.qty)))} {p.unit}
                                         </td>
                                         <td className="py-2 text-slate-300">{t.price != null ? formatMoney(Number(t.price)) : '—'}</td>
@@ -504,6 +526,17 @@ export default function PartsPage() {
                     className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
+                <div className="col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-slate-400">Цена продажи, ₽ <span className="text-slate-600">(розничная — для перепродажи)</span></label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formRetailPrice}
+                    onChange={(e) => setFormRetailPrice(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
               </div>
               <div className="mb-4">
                 <label className="mb-1 block text-xs font-medium text-slate-400">Комментарий</label>
@@ -540,17 +573,19 @@ export default function PartsPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
             <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
               <h2 className="mb-1 text-lg font-semibold text-slate-100">
-                {txKind === 'IN' ? 'Приход' : txKind === 'OUT' ? 'Списание' : 'Корректировка'}: {txPart.name}
+                {txKind === 'IN' ? 'Приход' : txKind === 'OUT' ? 'Списание' : txKind === 'SALE' ? 'Продажа' : 'Корректировка'}: {txPart.name}
               </h2>
               <p className="mb-4 text-sm text-slate-400">
                 На складе: {formatQty(Number(txPart.stockQty))} {txPart.unit}
-                {txPart.lastPrice != null && ` · последняя цена ${formatMoney(Number(txPart.lastPrice))}`}
+                {txPart.lastPrice != null && ` · закупка ${formatMoney(Number(txPart.lastPrice))}`}
+                {txPart.retailPrice != null && ` · розничная ${formatMoney(Number(txPart.retailPrice))}`}
               </p>
 
               <div className="mb-3 flex gap-2">
                 {([
                   { value: 'IN', label: 'Приход' },
                   { value: 'OUT', label: 'Списание' },
+                  { value: 'SALE', label: 'Продажа' },
                   { value: 'ADJUST', label: 'Корректировка' },
                 ] as const).map((opt) => (
                   <button
@@ -591,7 +626,7 @@ export default function PartsPage() {
                     onChange={(e) => setTxQty(e.target.value)}
                     className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-amber-500"
                   />
-                  {txKind === 'OUT' && Number(txQty) > Number(txPart.stockQty) && (
+                  {(txKind === 'OUT' || txKind === 'SALE') && Number(txQty) > Number(txPart.stockQty) && (
                     <p className="mt-1 text-xs text-rose-400">На складе только {formatQty(Number(txPart.stockQty))} {txPart.unit}</p>
                   )}
                 </div>
@@ -601,7 +636,7 @@ export default function PartsPage() {
                 <div className="mb-4 grid grid-cols-2 gap-4">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-400">
-                      {txKind === 'IN' ? 'Цена закупки за ед., ₽' : 'Цена списания за ед., ₽'}
+                      {txKind === 'IN' ? 'Цена закупки за ед., ₽' : txKind === 'SALE' ? 'Цена продажи за ед., ₽ *' : 'Цена списания за ед., ₽'}
                     </label>
                     <input
                       type="number"
@@ -628,6 +663,21 @@ export default function PartsPage() {
                         ))}
                       </select>
                     </div>
+                  ) : txKind === 'SALE' ? (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-400">Способ оплаты</label>
+                      <select
+                        value={txMethod}
+                        onChange={(e) => setTxMethod(e.target.value)}
+                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="">— не указан —</option>
+                        <option value="CASH">Наличные</option>
+                        <option value="SBP">СБП</option>
+                        <option value="CARD">Карта</option>
+                        <option value="TRANSFER">Перевод</option>
+                      </select>
+                    </div>
                   ) : (
                     <div />
                   )}
@@ -638,6 +688,12 @@ export default function PartsPage() {
                 <p className="mb-4 text-xs text-amber-400">
                   В расходы уйдёт: {formatMoney(Number(txQty) * Number(txPrice))}
                   {txBikeId ? ' на выбранный байк' : ' без привязки к байку'}
+                </p>
+              )}
+
+              {txKind === 'SALE' && Number(txQty) > 0 && Number(txPrice) > 0 && (
+                <p className="mb-4 text-xs text-violet-400">
+                  В доходы уйдёт: {formatMoney(Number(txQty) * Number(txPrice))} (прочие операции, категория «Запчасти»)
                 </p>
               )}
 

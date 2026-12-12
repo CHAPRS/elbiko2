@@ -38,7 +38,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { name, sku, category, unit, comment } = body;
+    const { name, sku, category, unit, minQty, retailPrice, comment } = body;
 
     if (!name || !String(name).trim()) {
       return NextResponse.json(
@@ -47,12 +47,31 @@ export async function POST(request: Request) {
       );
     }
 
+    const numOrNull = (v: unknown, label: string) => {
+      if (v === undefined || v === null || v === '') return { v: null };
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) {
+        return { error: `Некорректное значение: ${label}` };
+      }
+      return { v: n };
+    };
+    const minQtyParsed = numOrNull(minQty, 'мин. остаток');
+    if (minQtyParsed.error) {
+      return NextResponse.json({ error: minQtyParsed.error }, { status: 400 });
+    }
+    const retailParsed = numOrNull(retailPrice, 'розничная цена');
+    if (retailParsed.error) {
+      return NextResponse.json({ error: retailParsed.error }, { status: 400 });
+    }
+
     const part = await prisma.part.create({
       data: {
         name: String(name).trim(),
         sku: sku ? String(sku).trim() : null,
         category: category ? String(category).trim() : null,
         unit: unit ? String(unit).trim() : 'шт',
+        minQty: minQtyParsed.v,
+        retailPrice: retailParsed.v,
         comment: comment ? String(comment).trim() : null,
       },
     });

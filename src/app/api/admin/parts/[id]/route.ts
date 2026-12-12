@@ -9,7 +9,7 @@ export async function PATCH(
   try {
     const id = Number(params.id);
     const body = await request.json();
-    const { name, sku, category, unit, minQty, lastPrice, comment } = body;
+    const { name, sku, category, unit, minQty, lastPrice, retailPrice, comment } = body;
 
     const part = await prisma.part.findUnique({ where: { id } });
     if (!part) {
@@ -57,6 +57,20 @@ export async function PATCH(
           );
         }
         data.lastPrice = v;
+      }
+    }
+    if (retailPrice !== undefined) {
+      if (retailPrice === null || retailPrice === '') {
+        data.retailPrice = null;
+      } else {
+        const v = Number(retailPrice);
+        if (!Number.isFinite(v) || v < 0) {
+          return NextResponse.json(
+            { error: 'Некорректная розничная цена' },
+            { status: 400 }
+          );
+        }
+        data.retailPrice = v;
       }
     }
 

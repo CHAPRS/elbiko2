@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { useAdminRole } from '@/lib/useAdminRole';
 
 interface ClientRating {
   code: 'BLACKLIST' | 'RISK' | 'WATCH' | 'RELIABLE' | 'NEW';
@@ -120,6 +121,8 @@ const formatDateTime = (d: string) =>
   });
 
 export default function ClientCardPage() {
+  const role = useAdminRole();
+  const isMaster = role === 'MASTER';
   const params = useParams();
   const id = params?.id as string;
 
@@ -298,6 +301,7 @@ export default function ClientCardPage() {
               </div>
             </div>
 
+            {!isMaster && (
             <div className="pt-3 border-t border-slate-800">
               <label className="mb-1 block text-xs font-medium text-slate-400">Причина ЧС</label>
               <input
@@ -319,6 +323,7 @@ export default function ClientCardPage() {
                 {c.isBlacklisted ? 'Убрать из чёрного списка' : 'В чёрный список'}
               </button>
             </div>
+            )}
           </div>
 
           {/* Статистика */}
@@ -355,11 +360,13 @@ export default function ClientCardPage() {
             <h2 className="text-sm font-semibold text-slate-400 uppercase mb-3">Заметка менеджера</h2>
             <textarea
               value={note}
+              readOnly={isMaster}
               onChange={(e) => setNote(e.target.value)}
               rows={6}
               placeholder="Особенности клиента, договорённости, паспортные данные и т.п."
               className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-500 resize-y"
             />
+            {!isMaster && (
             <button
               onClick={saveNote}
               disabled={noteSaving}
@@ -367,6 +374,7 @@ export default function ClientCardPage() {
             >
               Сохранить заметку
             </button>
+            )}
           </div>
         </div>
 

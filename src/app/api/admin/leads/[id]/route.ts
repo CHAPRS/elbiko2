@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { updateLeadSchema, idParamSchema } from '@/lib/validation';
+import { maskPhone } from '@/lib/access';
 
 // GET - Карточка одной заявки
 export async function GET(
@@ -23,7 +24,8 @@ export async function GET(
       return NextResponse.json({ error: 'Заявка не найдена' }, { status: 404 });
     }
 
-    return NextResponse.json(lead);
+    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
+    return NextResponse.json(isMaster ? { ...lead, phone: maskPhone(lead.phone) } : lead);
   } catch (error) {
     console.error('Ошибка при получении заявки:', error);
     return NextResponse.json(

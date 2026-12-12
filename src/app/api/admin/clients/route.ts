@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { computeClientRating, hasVisibleDebt } from '@/lib/clients';
+import { maskPhone } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ function penSum(txs: TxLike[]): number {
 }
 
 // GET /api/admin/clients — список клиентов с агрегатами и рейтингом
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const users = await prisma.user.findMany({
       include: {
@@ -109,7 +110,11 @@ export async function GET() {
       return tb - ta;
     });
 
-    return NextResponse.json({ clients });
+    // MASTER: телефоны маскируются — доступен только просмотр
+    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
+    return NextResponse.json({
+      clients: isMaster ? clients.map((c) => ({ ...c, phone: maskPhone(c.phone) })) : clients,
+    });
   } catch (error) {
     console.error('Ошибка загрузки клиентов:', error);
     return NextResponse.json({ error: 'Не удалось загрузить клиентов' }, { status: 500 });

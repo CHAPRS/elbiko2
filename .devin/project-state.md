@@ -232,3 +232,12 @@ rm -rf .next/cache                     # ~460M webpack-кэша, рантайм�
 - Не коммитить `.env`, секреты, `admin_cookie.txt`.
 - Пушить в `origin/master`; не пушить без подтверждения деплоя — код может жить в репо раньше прода.
 - Коммит-стиль: `feat(scope): описание` / `fix(scope): описание` + трейлеры Devin.
+
+## 11. Роль MASTER (администратор-мастер)
+
+- Вход: `MASTER_USERNAME` / `MASTER_PASSWORD` в `.env` (на проде добавить при деплое). Токен → `role: 'MASTER'`.
+- Матрица доступа: `src/lib/access.ts` — `masterPageAllowed` (страницы), `masterApiAllowed` (API), `MASTER_FINANCE_CATEGORIES`, `maskPhone`.
+- Middleware: для MASTER проверяет allowlist страниц (редирект на `/admin/dispatch`) и API (403), прокидывает `x-admin-role` роутам.
+- Фронт: `useAdminRole()` (`src/lib/useAdminRole.ts`) → `/api/admin/me`; AdminShell фильтрует NAV, dispatch прячет секции, leads/rents/clients — read-only.
+- API: dashboard для MASTER отдаёт занулённые деньги и пустые списки; finance — только REPAIR/SERVICE/PARTS/TOOLS; телефоны маскируются в leads/rents/clients, но видны в returningToday и документах.
+- Локальный тест: креды master/master-test-2025 уже в `.env.local`.

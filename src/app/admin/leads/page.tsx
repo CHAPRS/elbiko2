@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { LeadForm } from '@/components/admin/LeadForm';
 import { LEAD_STATUSES, LEAD_STATUS_LABELS, LeadStatus } from '@/lib/leadStatus';
+import { useAdminRole } from '@/lib/useAdminRole';
 
 interface Lead {
   id: number;
@@ -72,6 +73,8 @@ const FILTERS: Array<{ value: 'ALL' | LeadStatus; label: string }> = [
 ];
 
 export default function LeadsPage() {
+  const role = useAdminRole();
+  const isMaster = role === 'MASTER';
   const [leads, setLeads] = useState<Lead[]>([]);
   const [bikes, setBikes] = useState<Bike[]>([]);
   const [batteries, setBatteries] = useState<Battery[]>([]);
@@ -398,6 +401,7 @@ export default function LeadsPage() {
                   <label className="block text-xs font-medium text-slate-400 mb-1">Комментарий менеджера</label>
                   <textarea
                     value={comment}
+                    readOnly={isMaster}
                     onChange={(e) => setComment(e.target.value)}
                     rows={3}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500"
@@ -408,12 +412,14 @@ export default function LeadsPage() {
                   <label className="block text-xs font-medium text-slate-400 mb-1">Причина отказа</label>
                   <textarea
                     value={rejectReason}
+                    readOnly={isMaster}
                     onChange={(e) => setRejectReason(e.target.value)}
                     rows={2}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-rose-500"
                   />
                 </div>
 
+                {!isMaster && (
                 <div className="flex gap-2 flex-wrap items-center">
                   <button
                     onClick={handleSaveDetails}
@@ -451,6 +457,7 @@ export default function LeadsPage() {
                     Удалить
                   </button>
                 </div>
+                )}
 
                 <div className="pt-4 border-t border-slate-800 space-y-3">
                   <h3 className="text-sm font-semibold text-slate-200">

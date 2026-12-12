@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createMiscTransactionSchema } from '@/lib/validation';
+import { MASTER_FINANCE_CATEGORIES } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,6 +54,11 @@ export async function GET(request: Request) {
       where.category = category;
     }
 
+    // MASTER видит только ремонтные категории — чужие деньги недоступны
+    if (request.headers.get('x-admin-role') === 'MASTER') {
+      where.category = { in: [...MASTER_FINANCE_CATEGORIES] };
+    }
+
     const items = await prisma.miscTransaction.findMany({
       where,
       include: {
@@ -86,6 +92,17 @@ export async function POST(request: Request) {
     }
 
     const { kind, title, amount, method, category, bikeId, comment, createdAt } = parsed.data;
+
+    // MASTER может создавать только ремонтные расходы
+    if (
+      request.headers.get('x-admin-role') === 'MASTER' &&
+      (kind !== 'EXPENSE' || !category || !(MASTER_FINANCE_CATEGORIES as readonly string[]).includes(category))
+    ) {
+      return NextResponse.json(
+        { error: 'Доступны только расходы категорий ремонта и запчастей' },
+        { status: 403 }
+      );
+    }
 
     if (bikeId) {
       const bike = await prisma.bike.findUnique({ where: { id: bikeId } });

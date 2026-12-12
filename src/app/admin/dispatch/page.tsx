@@ -7,6 +7,7 @@ import { BuyoutSection, Buyout } from '@/components/admin/BuyoutSection';
 import { BatterySection, Battery, BatteryRent } from '@/components/admin/BatterySection';
 import CollapsibleSection from '@/components/admin/CollapsibleSection';
 import { buildMaxLink } from '@/lib/messenger';
+import { useAdminRole } from '@/lib/useAdminRole';
 
 interface Stats {
   totalBikes: number;
@@ -335,6 +336,8 @@ export default function DispatchPage() {
   const [showAllMisc, setShowAllMisc] = useState(false);
   const [showAllActiveRents, setShowAllActiveRents] = useState(false);
   const [debtorsOpen, setDebtorsOpen] = useState(false);
+  const role = useAdminRole();
+  const isMaster = role === 'MASTER';
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -1417,12 +1420,14 @@ export default function DispatchPage() {
             >
               Док.
             </a>
+            {!isMaster && (
             <button
               onClick={() => openPenalty(rent)}
               className="px-2.5 py-1.5 bg-orange-700 hover:bg-orange-600 text-white rounded text-xs transition-colors"
             >
               + Штраф
             </button>
+            )}
             {(rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
               <button
                 onClick={() => openPay(rent)}
@@ -1519,7 +1524,7 @@ export default function DispatchPage() {
             ['#sec-timeline', 'Таймлайн'],
             ['#sec-finance', 'Финансы'],
             ['#sec-fleet', 'Парк'],
-          ].map(([href, label]) => (
+          ].filter(([href]) => !isMaster || !['#sec-ops', '#sec-batteries', '#sec-timeline', '#sec-finance'].includes(href)).map(([href, label]) => (
             <a
               key={href}
               href={href}
@@ -1530,6 +1535,7 @@ export default function DispatchPage() {
           ))}
         </nav>
 
+        {!isMaster && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
           {loading
             ? Array.from({ length: 10 }).map((_, i) => (
@@ -1562,8 +1568,9 @@ export default function DispatchPage() {
                 );
               })}
         </div>
+        )}
 
-        {statPanel && (
+        {!isMaster && statPanel && (
           <div className="bg-slate-900/50 border border-amber-500/30 rounded-xl p-4 mb-8">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-semibold text-slate-200">{statPanel.title}</h3>
@@ -1583,6 +1590,7 @@ export default function DispatchPage() {
           </div>
         )}
 
+        {!isMaster && (
         <section
           className={`border rounded-xl mb-8 ${
             debtors.length > 0
@@ -1680,7 +1688,9 @@ export default function DispatchPage() {
             </div>
           )}
         </section>
+        )}
 
+        {!isMaster && (
         <section id="sec-ops" className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4">
           <h2 className="text-lg font-semibold text-slate-200 mb-4">Прочие операции</h2>
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -1936,8 +1946,9 @@ export default function DispatchPage() {
             )}
           </div>
         </section>
+        )}
 
-        {upcomingBuyoutPayments.length > 0 && (
+        {!isMaster && upcomingBuyoutPayments.length > 0 && (
           <section className="bg-slate-900/50 border border-cyan-900/60 rounded-xl p-6 mb-8">
             <h2 className="text-lg font-semibold text-slate-200 mb-4">Платежи по выкупам на ближайшие 7 дней</h2>
             <ul className="space-y-2">
@@ -1965,6 +1976,7 @@ export default function DispatchPage() {
           </section>
         )}
 
+        {!isMaster && (
         <BuyoutSection
           buyouts={data?.buyouts ?? []}
           archivedBuyouts={data?.archivedBuyouts ?? []}
@@ -1973,6 +1985,7 @@ export default function DispatchPage() {
           onError={setError}
           onNotice={setNotice}
         />
+        )}
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-8">
           <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6">
@@ -2109,6 +2122,7 @@ export default function DispatchPage() {
           </section>
         </div>
 
+        {!isMaster && (
         <BatterySection
           batteries={data?.batteries ?? []}
           rents={data?.batteryRents ?? []}
@@ -2116,6 +2130,7 @@ export default function DispatchPage() {
           onError={setError}
           onNotice={setNotice}
         />
+        )}
 
         <div id="sec-returns" className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-8 scroll-mt-4">
           <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6">
@@ -2191,6 +2206,7 @@ export default function DispatchPage() {
             )}
           </section>
 
+          {!isMaster && (
           <section className="bg-slate-900/50 border border-slate-800 rounded-xl p-6">
             <h2 className="text-lg font-semibold text-slate-200 mb-4">Возвращаются завтра</h2>
             {loading ? (
@@ -2239,8 +2255,10 @@ export default function DispatchPage() {
               </ul>
             )}
           </section>
+          )}
         </div>
 
+        {!isMaster && (
         <section id="sec-timeline" className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4">
           <h2 className="text-lg font-semibold text-slate-200 mb-1">Таймлайн загруженности на 14 дней</h2>
           <p className="text-xs text-slate-500 mb-4">Нажмите на день, чтобы увидеть все планируемые возвраты</p>
@@ -2345,7 +2363,9 @@ export default function DispatchPage() {
             </>
           )}
         </section>
+        )}
 
+        {!isMaster && (
         <CollapsibleSection
           id="sec-finance"
           storageKey="finance"
@@ -2651,6 +2671,7 @@ export default function DispatchPage() {
             </div>
           </div>
         </CollapsibleSection>
+        )}
 
         <div id="sec-fleet" className="grid grid-cols-1 xl:grid-cols-2 gap-6 scroll-mt-4">
           <CollapsibleSection

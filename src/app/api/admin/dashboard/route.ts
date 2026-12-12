@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ledgerDebt } from '@/lib/rentLedger';
 import { reconcileFleetStatuses } from '@/lib/fleet';
+import { maskPhone } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -571,6 +572,65 @@ export async function GET(request: Request) {
       incomeByMethod,
       expenseByCategory,
     };
+
+    const role = request.headers.get('x-admin-role');
+
+    // MASTER: операционный контур без денег владельца — только «сегодня»,
+    // техника и склад. Аренды — только с возвратом не позднее сегодня
+    // (для действий возврат/продление/оплата контакты и суммы нужны).
+    if (role === 'MASTER') {
+      const endOfToday = endOfDay(now);
+      return NextResponse.json({
+        period: { days, from: localDayKey(periodStart), to: localDayKey(periodEnd) },
+        stats: {
+          ...stats,
+          // Денежные и агрегированные поля — занулены
+          occupancyRate: 0,
+          overdueRents: 0,
+          returningTomorrow: 0,
+          revenueToday: 0,
+          revenuePeriod: 0,
+          expectedRevenue: 0,
+          overdueRevenue: 0,
+          averageCheck: 0,
+          failedRefundedRevenue: 0,
+          miscIncomeToday: 0,
+          miscIncomePeriod: 0,
+          expensesToday: 0,
+          expensesPeriod: 0,
+          buyoutIncomeToday: 0,
+          buyoutIncomePeriod: 0,
+          batteryIncomeToday: 0,
+          batteryIncomePeriod: 0,
+          batteryDebt: 0,
+          activeBatteryRents: 0,
+          netProfitPeriod: 0,
+          totalIncomeToday: 0,
+          totalIncomePeriod: 0,
+          pendingBuyoutTotal: 0,
+          partsValue: 0,
+          incomeByMethod: {},
+          expenseByCategory: {},
+        },
+        newLeads: newLeads.map((l) => ({ ...l, phone: maskPhone(l.phone) })),
+        activeRents: activeRents.filter((r) => new Date(r.endDate) <= endOfToday),
+        overdueRents: [],
+        returningToday,
+        returningTomorrow: [],
+        freeBikes,
+        maintenanceBikes,
+        revenueByDay: [],
+        topBikes: [],
+        topClients: [],
+        timeline: [],
+        bikes,
+        batteries,
+        batteryRents: [],
+        recentMisc: [],
+        buyouts: [],
+        archivedBuyouts: [],
+      });
+    }
 
     return NextResponse.json({
       period: { days, from: localDayKey(periodStart), to: localDayKey(periodEnd) },

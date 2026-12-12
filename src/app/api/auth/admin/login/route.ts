@@ -27,12 +27,23 @@ export async function POST(request: Request) {
       );
     }
 
-    if (username !== adminUsername || password !== adminPassword) {
+    let role: 'OWNER' | 'MASTER' | null = null;
+    if (username === adminUsername && password === adminPassword) {
+      role = 'OWNER';
+    } else if (
+      process.env.MASTER_USERNAME &&
+      process.env.MASTER_PASSWORD &&
+      username === process.env.MASTER_USERNAME &&
+      password === process.env.MASTER_PASSWORD
+    ) {
+      role = 'MASTER';
+    }
+    if (!role) {
       return NextResponse.json({ error: 'Неверный логин или пароль' }, { status: 401 });
     }
 
-    const token = await createAdminSessionToken('OWNER');
-    const response = NextResponse.json({ success: true, role: 'OWNER' });
+    const token = await createAdminSessionToken(role);
+    const response = NextResponse.json({ success: true, role });
 
     response.cookies.set('admin_session', token, {
       httpOnly: true,

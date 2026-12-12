@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import React from 'react';
+import { useAdminRole } from '@/lib/useAdminRole';
 
 const NAV = [
   { href: '/admin/dispatch', label: 'Диспетчерская' },
@@ -15,6 +16,15 @@ const NAV = [
   { href: '/admin/contacts', label: 'Контакты' },
 ];
 
+// Мастеру недоступны статистика и контакты
+const MASTER_HIDDEN = ['/admin/bike-stats', '/admin/contacts'];
+
+const ROLE_LABELS: Record<string, string> = {
+  OWNER: 'владелец',
+  MASTER: 'мастер',
+  DISPATCHER: 'диспетчер',
+};
+
 function isActive(pathname: string, href: string): boolean {
   if (pathname === href) return true;
   if (href !== '/admin' && pathname.startsWith(href)) return true;
@@ -23,6 +33,8 @@ function isActive(pathname: string, href: string): boolean {
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const role = useAdminRole();
+  const nav = role === 'MASTER' ? NAV.filter((i) => !MASTER_HIDDEN.includes(i.href)) : NAV;
 
   return (
     <div className="min-h-screen flex bg-slate-950 text-slate-100">
@@ -35,7 +47,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="space-y-1">
-          {NAV.map((item) => {
+          {nav.map((item) => {
             const active = isActive(pathname ?? '', item.href);
             return (
               <Link
@@ -54,7 +66,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="mt-auto px-2 text-xs text-slate-500">
-          <p>Роль: владелец</p>
+          <p>Роль: {ROLE_LABELS[role] ?? role}</p>
         </div>
       </aside>
 

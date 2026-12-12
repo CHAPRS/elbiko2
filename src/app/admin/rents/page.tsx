@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { MileagePrompt } from '@/components/admin/MileagePrompt';
 import { TxJournal } from '@/components/admin/TxJournal';
+import { useAdminRole } from '@/lib/useAdminRole';
 
 interface Rent {
   id: number;
@@ -51,6 +52,8 @@ interface Bike {
 }
 
 export default function RentsPage() {
+  const role = useAdminRole();
+  const isMaster = role === 'MASTER';
   const [rents, setRents] = useState<Rent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<string>('ALL');
@@ -568,6 +571,15 @@ export default function RentsPage() {
             {overdue && <span className="ml-2 text-xs text-rose-400">(Просрочена)</span>}
           </td>
           <td className="p-4 text-right space-x-1">
+            {isMaster ? (
+              <a
+                href={`/admin/documents?rentId=${rent.id}`}
+                className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
+              >
+                Док.
+              </a>
+            ) : (
+            <>
             <button
               onClick={() => handleEdit(rent)}
               className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
@@ -647,6 +659,8 @@ export default function RentsPage() {
             >
               Удалить
             </button>
+            </>
+            )}
           </td>
         </tr>
       );

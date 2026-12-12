@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifyAdminSessionToken } from "@/lib/session";
+import { masterApiAllowed, masterPageAllowed } from "@/lib/access";
 
 const allowedOrigin = process.env.NEXT_PUBLIC_SITE_URL ||
   process.env.ALLOWED_ORIGIN ||
@@ -43,7 +44,7 @@ export async function middleware(request: NextRequest) {
     // Админские API закрыты подписанной сессионной кукой
     if (pathname.startsWith("/api/admin")) {
       const adminSession = request.cookies.get("admin_session")?.value;
-      const { valid } = await verifyAdminSessionToken(adminSession);
+      const { valid, role } = await verifyAdminSessionToken(adminSession);
       if (!valid) {
         const response = NextResponse.json(
           { error: "Требуется авторизация администратора" },
@@ -51,7 +52,18 @@ export async function middleware(request: NextRequest) {
         );
         return setCorsHeaders(response, origin);
       }
-      const response = NextResponse.next();
+      // MASTER: белый список API из матрицы доступа
+      if (role === "MASTER" && !masterApiAllowed(pathname, request.method)) {
+        const response = NextResponse.json(
+          { error: "Недостаточно прав" },
+          { status: 403 }
+        );
+        return setCorsHeaders(response, origin);
+      }
+      // Пробрасываем роль в заголовок — роуты фильтруют данные по ней
+      const requestHeaders = new Headers(request.headers);
+      requestHeaders.set("x-admin-role", role ?? "OWNER");
+      const response = NextResponse.next({ request: { headers: requestHeaders } });
       return setCorsHeaders(response, origin);
     }
 
@@ -87,9 +99,13 @@ export async function middleware(request: NextRequest) {
 
   // 5. Защита панели администратора
   if (pathname.startsWith("/admin")) {
-    const { valid: isAdminValid } = await verifyAdminSessionToken(adminSession);
+    const { valid: isAdminValid, role } = await verifyAdminSessionToken(adminSession);
     if (!isAdminValid) {
       return NextResponse.redirect(new URL("/login", request.url));
+    }
+    // MASTER: только свои разделы — остальное уводим в диспетчерскую
+    if (role === "MASTER" && !masterPageAllowed(pathname)) {
+      return NextResponse.redirect(new URL("/admin/dispatch", request.url));
     }
     return NextResponse.next();
   }

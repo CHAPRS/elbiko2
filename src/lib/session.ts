@@ -38,7 +38,7 @@ async function getKey(): Promise<CryptoKey> {
   );
 }
 
-export const ADMIN_ROLES = ['OWNER', 'DISPATCHER'] as const;
+export const ADMIN_ROLES = ['OWNER', 'DISPATCHER', 'MASTER'] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
 export async function createAdminSessionToken(role: AdminRole = 'OWNER'): Promise<string> {

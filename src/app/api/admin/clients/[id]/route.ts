@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { computeClientRating, hasVisibleDebt } from '@/lib/clients';
+import { maskPhone } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ function penSum(txs: TxLike[]): number {
 }
 
 // GET /api/admin/clients/[id] — карточка клиента: контакты, рейтинг, история
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
+export async function GET(request: Request, { params }: { params: { id: string } }) {
   try {
     const id = Number(params.id);
     if (!Number.isInteger(id)) {
@@ -166,11 +167,14 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       [...rents, ...batteryRents].reduce((s, r) => s + hasVisibleDebt(r), 0) * 100
     ) / 100;
 
+    // MASTER: телефон маскируется — доступен только просмотр
+    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
+
     return NextResponse.json({
       client: {
         id: user.id,
         name: user.name,
-        phone: user.phone,
+        phone: isMaster ? maskPhone(user.phone) : user.phone,
         email: user.email,
         telegramChatId: user.telegramChatId,
         maxChatId: user.maxChatId,

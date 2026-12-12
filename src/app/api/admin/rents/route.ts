@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { ledgerDebt } from '@/lib/rentLedger';
+import { reconcileFleetStatuses } from '@/lib/fleet';
+import { maskPhone } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +19,8 @@ export async function GET(request: Request) {
     if (userId) where.userId = Number(userId);
     if (bikeId) where.bikeId = Number(bikeId);
 
+    await reconcileFleetStatuses();
+
     const rents = await prisma.rent.findMany({
       where,
       include: {
@@ -30,17 +35,33 @@ export async function GET(request: Request) {
           select: {
             id: true,
             name: true,
+            externalId: true,
             status: true,
           },
         },
         payment: true,
+        bundleBatteries: {
+          select: { id: true, name: true, serialNumber: true, capacityAh: true },
+        },
+        rentTransactions: { select: { type: true, amount: true } },
       },
       orderBy: {
         createdAt: 'desc',
       },
     });
 
-    return NextResponse.json(rents);
+    // paidTotal — внесённая сумма (PAYMENT − REFUND), debt = цена + штрафы − внесено
+    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
+    const result = rents.map((r) => {
+      const { rentTransactions, ...rest } = r;
+      const base = { ...rest, ...ledgerDebt(Number(r.totalPrice), rentTransactions) };
+      // MASTER: телефон клиента маскируется в просмотре аренд
+      return isMaster && base.user
+        ? { ...base, user: { ...base.user, phone: maskPhone(base.user.phone) } }
+        : base;
+    });
+
+    return NextResponse.json(result);
   } catch (error) {
     console.error('Ошибка при получении аренд:', error);
     return NextResponse.json(

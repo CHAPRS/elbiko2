@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
+import { LeadForm } from '@/components/admin/LeadForm';
 import { LEAD_STATUSES, LEAD_STATUS_LABELS, LeadStatus } from '@/lib/leadStatus';
+import { useAdminRole } from '@/lib/useAdminRole';
 
 interface Lead {
   id: number;
@@ -16,10 +17,29 @@ interface Lead {
   processedAt?: string | null;
   rentId?: number | null;
   bikeId?: number | null;
+  itemType?: string | null;
+  batteryId?: number | null;
+  batteryRentId?: number | null;
+  rentDays?: number | null;
+  totalPrice?: number | null;
+  basePrice?: number | null;
+  discountType?: string | null;
+  discountValue?: number | null;
+  bundleBatteryIds?: number[] | null;
+  bundleLabel?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
   createdAt: string;
   bike?: {
     id: number;
     name: string;
+    externalId?: string | null;
+    status: string;
+  } | null;
+  battery?: {
+    id: number;
+    name: string;
+    serialNumber?: string | null;
     status: string;
   } | null;
 }
@@ -27,7 +47,17 @@ interface Lead {
 interface Bike {
   id: number;
   name: string;
+  externalId?: string | null;
   status: string;
+  pricePerDay: number;
+}
+
+interface Battery {
+  id: number;
+  name: string;
+  serialNumber?: string | null;
+  status: string;
+  pricePerDay: number | string;
 }
 
 const STATUS_BADGE: Record<LeadStatus, string> = {
@@ -43,8 +73,11 @@ const FILTERS: Array<{ value: 'ALL' | LeadStatus; label: string }> = [
 ];
 
 export default function LeadsPage() {
+  const role = useAdminRole();
+  const isMaster = role === 'MASTER';
   const [leads, setLeads] = useState<Lead[]>([]);
   const [bikes, setBikes] = useState<Bike[]>([]);
+  const [batteries, setBatteries] = useState<Battery[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<'ALL' | LeadStatus>('ALL');
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
@@ -52,6 +85,7 @@ export default function LeadsPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [rentDays, setRentDays] = useState('1');
   const [rentBikeId, setRentBikeId] = useState('');
+  const [rentBatteryId, setRentBatteryId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -87,14 +121,24 @@ export default function LeadsPage() {
         if (Array.isArray(data)) setBikes(data);
       })
       .catch((err) => console.error('Ошибка загрузки автопарка:', err));
+    fetch('/api/admin/batteries')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setBatteries(data);
+      })
+      .catch((err) => console.error('Ошибка загрузки парка АКБ:', err));
   }, []);
+
+  const isBatteryLead = (lead: Lead | null) =>
+    lead?.itemType === 'BATTERY' || Boolean(lead?.batteryId);
 
   const openLead = (lead: Lead) => {
     setSelectedLead(lead);
     setComment(lead.comment || '');
     setRejectReason(lead.rejectReason || '');
     setRentBikeId(lead.bikeId ? String(lead.bikeId) : '');
-    setRentDays('1');
+    setRentBatteryId(lead.batteryId ? String(lead.batteryId) : '');
+    setRentDays(lead.rentDays ? String(lead.rentDays) : '1');
     setNotice(null);
     setError(null);
   };
@@ -142,14 +186,27 @@ export default function LeadsPage() {
 
   const handleConvert = async () => {
     if (!selectedLead) return;
+    const batteryMode = isBatteryLead(selectedLead);
+
+    if (batteryMode && !rentBatteryId) {
+      setError('Выберите аккумулятор');
+      return;
+    }
+    if (!batteryMode && !rentBikeId) {
+      setError('Выберите велосипед');
+      return;
+    }
 
     try {
       const res = await fetch(`/api/admin/leads/${selectedLead.id}/convert`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          days: Number(rentDays) || 1,
-          bikeId: rentBikeId ? Number(rentBikeId) : null,
+          bikeId: !batteryMode && rentBikeId ? Number(rentBikeId) : null,
+          batteryId: batteryMode && rentBatteryId ? Number(rentBatteryId) : null,
+          days: Number(rentDays) || undefined,
+          startDate: selectedLead.startDate,
+          endDate: selectedLead.endDate,
         }),
       });
       const data = await res.json();
@@ -160,7 +217,7 @@ export default function LeadsPage() {
       }
 
       setError(null);
-      setNotice(`Аренда №${data.rentId} оформлена`);
+      setNotice(`Аренда №${data.rentId ?? data.batteryRentId} оформлена`);
       setSelectedLead(data.lead);
       fetchLeads();
     } catch (err) {
@@ -195,63 +252,48 @@ export default function LeadsPage() {
   if (isLoading) {
     leadRows.push(
       <tr key="loading" className="border-b border-slate-800">
-        <td colSpan={7} className="p-4 text-center text-slate-400">Загрузка данных...</td>
+        <td colSpan={6} className="p-4 text-center text-slate-400">Загрузка данных...</td>
       </tr>
     );
   } else if (leads.length === 0) {
     leadRows.push(
       <tr key="empty" className="border-b border-slate-800">
-        <td colSpan={7} className="p-4 text-center text-slate-400">Заявки не найдены</td>
+        <td colSpan={6} className="p-4 text-center text-slate-400">Заявки не найдены</td>
       </tr>
     );
   } else {
     leads.forEach((lead) => {
+      const itemText = isBatteryLead(lead)
+        ? (lead.battery ? `АКБ ${lead.battery.name}` : 'АКБ — не выбран')
+        : lead.bike
+        ? `${lead.bike.name}${lead.bike.externalId ? ` (ID: ${lead.bike.externalId})` : ''}`
+        : (lead.bikeName || '-');
+
       leadRows.push(
         <tr
           key={lead.id}
-          className={`border-b border-slate-800 hover:bg-slate-900/50 transition-colors ${
+          onClick={() => openLead(lead)}
+          title="Открыть заявку"
+          className={`border-b border-slate-800 hover:bg-slate-900/50 transition-colors cursor-pointer ${
             selectedLead?.id === lead.id ? 'bg-slate-900/70' : ''
           }`}
         >
-          <td className="p-4 font-medium text-white">{lead.id}</td>
-          <td className="p-4 text-white">{lead.name}</td>
-          <td className="p-4 text-slate-300">{lead.phone}</td>
-          <td className="p-4 text-slate-300">{lead.bike?.name || lead.bikeName || '-'}</td>
-          <td className="p-4 text-slate-400 text-xs whitespace-nowrap">
-            {new Date(lead.createdAt).toLocaleString('ru-RU')}
+          <td className="px-4 py-3 font-medium text-white">{lead.id}</td>
+          <td className="px-4 py-3 text-white max-w-[140px] truncate" title={lead.name}>{lead.name}</td>
+          <td className="px-4 py-3 text-slate-300 whitespace-nowrap">{lead.phone}</td>
+          <td className="px-4 py-3 text-slate-300 max-w-[180px] truncate" title={itemText}>{itemText}</td>
+          <td className="px-4 py-3 text-slate-400 text-xs whitespace-nowrap">
+            {new Date(lead.createdAt).toLocaleString('ru-RU', {
+              day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+            })}
           </td>
-          <td className="p-4 text-sm">
-            <span className={`px-2 py-1 rounded text-xs ${STATUS_BADGE[lead.status]}`}>
+          <td className="px-4 py-3 text-sm">
+            <span className={`px-2 py-1 rounded text-xs whitespace-nowrap ${STATUS_BADGE[lead.status]}`}>
               {LEAD_STATUS_LABELS[lead.status] ?? lead.status}
             </span>
-            {lead.rentId && (
-              <span className="ml-2 text-xs text-slate-400">аренда №{lead.rentId}</span>
+            {(lead.rentId || lead.batteryRentId) && (
+              <span className="block text-xs text-slate-400 mt-1">аренда №{lead.rentId ?? lead.batteryRentId}</span>
             )}
-          </td>
-          <td className="p-4 text-right space-x-2 whitespace-nowrap">
-            <button
-              onClick={() => openLead(lead)}
-              className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
-            >
-              Открыть
-            </button>
-            <select
-              value={lead.status}
-              onChange={(e) => handleStatusChange(lead.id, e.target.value as LeadStatus, lead.rejectReason || undefined)}
-              className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white"
-            >
-              {LEAD_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {LEAD_STATUS_LABELS[status]}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => handleDelete(lead.id)}
-              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded text-xs transition-colors"
-            >
-              Удалить
-            </button>
           </td>
         </tr>
       );
@@ -265,25 +307,13 @@ export default function LeadsPage() {
           Управление заявками
         </h1>
 
-        <div className="mb-8 flex gap-4 flex-wrap">
-          <Link
-            href="/admin"
-            className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg font-medium hover:bg-slate-700 transition-colors"
-          >
-            🚲 Велосипеды
-          </Link>
-          <Link
-            href="/admin/leads"
-            className="px-4 py-2 bg-emerald-500 text-slate-950 rounded-lg font-medium hover:bg-emerald-400 transition-colors"
-          >
-            📋 Заявки
-          </Link>
-          <Link
-            href="/admin/rents"
-            className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg font-medium hover:bg-slate-700 transition-colors"
-          >
-            📊 Аренды
-          </Link>
+        <div className="mb-8 bg-slate-900/50 border border-slate-800 rounded-xl p-6">
+          <h2 className="text-lg font-semibold text-slate-200 mb-4">Новая заявка</h2>
+          <LeadForm
+            bikes={bikes.filter((b) => b.status === 'FREE')}
+            batteries={batteries.filter((b) => b.status === 'FREE')}
+            onSuccess={fetchLeads}
+          />
         </div>
 
         <div className="mb-6 flex gap-3 flex-wrap">
@@ -321,10 +351,9 @@ export default function LeadsPage() {
                   <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">ID</th>
                   <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Имя</th>
                   <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Телефон</th>
-                  <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Велосипед</th>
+                  <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Предмет</th>
                   <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Создана</th>
                   <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Статус</th>
-                  <th className="p-4 text-right text-xs font-semibold text-slate-400 uppercase tracking-wider">Действия</th>
                 </tr>
               </thead>
               <tbody>{leadRows}</tbody>
@@ -344,6 +373,23 @@ export default function LeadsPage() {
                   {selectedLead.message && (
                     <p className="text-sm text-slate-400 mt-2 whitespace-pre-wrap">{selectedLead.message}</p>
                   )}
+                  {selectedLead.startDate && selectedLead.endDate && (
+                    <p className="text-sm text-slate-400 mt-2">
+                      Период: {new Date(selectedLead.startDate).toLocaleDateString('ru-RU')} — {new Date(selectedLead.endDate).toLocaleDateString('ru-RU')}
+                      {selectedLead.rentDays ? ` (${selectedLead.rentDays} дн.)` : ''}
+                      {selectedLead.totalPrice ? ` · ${Number(selectedLead.totalPrice).toLocaleString()} ₽` : ''}
+                    </p>
+                  )}
+                  {selectedLead.bundleLabel && (
+                    <p className="text-sm text-amber-400 mt-1">
+                      АКБ в комплекте: {selectedLead.bundleLabel}
+                    </p>
+                  )}
+                  {selectedLead.discountType && selectedLead.discountValue != null && (
+                    <p className="text-xs text-slate-500 mt-1">
+                      Ставка {Number(selectedLead.basePrice ?? 0).toLocaleString('ru-RU')} ₽ − скидка {Number(selectedLead.discountValue)}{selectedLead.discountType === 'PERCENT' ? '%' : ' ₽'}
+                    </p>
+                  )}
                   {selectedLead.processedAt && (
                     <p className="text-xs text-slate-500 mt-2">
                       Обработана: {new Date(selectedLead.processedAt).toLocaleString('ru-RU')}
@@ -355,6 +401,7 @@ export default function LeadsPage() {
                   <label className="block text-xs font-medium text-slate-400 mb-1">Комментарий менеджера</label>
                   <textarea
                     value={comment}
+                    readOnly={isMaster}
                     onChange={(e) => setComment(e.target.value)}
                     rows={3}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500"
@@ -365,13 +412,15 @@ export default function LeadsPage() {
                   <label className="block text-xs font-medium text-slate-400 mb-1">Причина отказа</label>
                   <textarea
                     value={rejectReason}
+                    readOnly={isMaster}
                     onChange={(e) => setRejectReason(e.target.value)}
                     rows={2}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-rose-500"
                   />
                 </div>
 
-                <div className="flex gap-2 flex-wrap">
+                {!isMaster && (
+                <div className="flex gap-2 flex-wrap items-center">
                   <button
                     onClick={handleSaveDetails}
                     className="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs transition-colors"
@@ -390,17 +439,56 @@ export default function LeadsPage() {
                   >
                     Отклонить
                   </button>
+                  <select
+                    value={selectedLead.status}
+                    onChange={(e) => handleStatusChange(selectedLead.id, e.target.value as LeadStatus, selectedLead.rejectReason || undefined)}
+                    className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-2 text-xs text-white"
+                  >
+                    {LEAD_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {LEAD_STATUS_LABELS[status]}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={() => handleDelete(selectedLead.id)}
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-rose-400 border border-rose-900 rounded-lg text-xs transition-colors"
+                  >
+                    Удалить
+                  </button>
                 </div>
+                )}
 
                 <div className="pt-4 border-t border-slate-800 space-y-3">
-                  <h3 className="text-sm font-semibold text-slate-200">Оформить аренду</h3>
+                  <h3 className="text-sm font-semibold text-slate-200">
+                    Оформить аренду{isBatteryLead(selectedLead) ? ' АКБ' : ''}
+                  </h3>
 
-                  {selectedLead.rentId ? (
+                  {(selectedLead.rentId || selectedLead.batteryRentId) ? (
                     <p className="text-xs text-slate-400">
-                      По заявке уже оформлена аренда №{selectedLead.rentId}
+                      По заявке уже оформлена аренда №{selectedLead.rentId ?? selectedLead.batteryRentId}
                     </p>
                   ) : (
                     <>
+                      {isBatteryLead(selectedLead) ? (
+                        <div>
+                          <label className="block text-xs font-medium text-slate-400 mb-1">Аккумулятор</label>
+                          <select
+                            value={rentBatteryId}
+                            onChange={(e) => setRentBatteryId(e.target.value)}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm"
+                          >
+                            <option value="">— выберите —</option>
+                            {batteries
+                              .filter((b) => b.status === 'FREE' || b.id === selectedLead.batteryId)
+                              .map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name}{b.serialNumber ? ` (SN: ${b.serialNumber})` : ''}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      ) : (
                       <div>
                         <label className="block text-xs font-medium text-slate-400 mb-1">Велосипед</label>
                         <select
@@ -413,11 +501,12 @@ export default function LeadsPage() {
                             .filter((bike) => bike.status === 'FREE' || bike.id === selectedLead.bikeId)
                             .map((bike) => (
                               <option key={bike.id} value={bike.id}>
-                                {bike.name}
+                                {bike.name}{bike.externalId ? ` (ID: ${bike.externalId})` : ''}
                               </option>
                             ))}
                         </select>
                       </div>
+                      )}
 
                       <div>
                         <label className="block text-xs font-medium text-slate-400 mb-1">Срок, дней</label>

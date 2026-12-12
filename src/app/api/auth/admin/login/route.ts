@@ -1,7 +1,19 @@
 import { NextResponse } from 'next/server';
+import { createAdminSessionToken } from '@/lib/session';
+import { authLimiter, getClientIp } from '@/lib/rate-limit';
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    try {
+      await authLimiter.check(5, ip);
+    } catch {
+      return NextResponse.json(
+        { error: 'Слишком много попыток. Попробуйте позже.' },
+        { status: 429, headers: { 'Retry-After': '60' } }
+      );
+    }
+
     const { username, password } = await request.json();
 
     const adminUsername = process.env.ADMIN_USERNAME;
@@ -15,13 +27,25 @@ export async function POST(request: Request) {
       );
     }
 
-    if (username !== adminUsername || password !== adminPassword) {
+    let role: 'OWNER' | 'MASTER' | null = null;
+    if (username === adminUsername && password === adminPassword) {
+      role = 'OWNER';
+    } else if (
+      process.env.MASTER_USERNAME &&
+      process.env.MASTER_PASSWORD &&
+      username === process.env.MASTER_USERNAME &&
+      password === process.env.MASTER_PASSWORD
+    ) {
+      role = 'MASTER';
+    }
+    if (!role) {
       return NextResponse.json({ error: 'Неверный логин или пароль' }, { status: 401 });
     }
 
-    const response = NextResponse.json({ success: true, role: 'admin' });
+    const token = await createAdminSessionToken(role);
+    const response = NextResponse.json({ success: true, role });
 
-    response.cookies.set('admin_session', 'true', {
+    response.cookies.set('admin_session', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',

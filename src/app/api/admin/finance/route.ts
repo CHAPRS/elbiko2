@@ -91,17 +91,40 @@ export async function POST(request: Request) {
       );
     }
 
-    const { kind, title, amount, method, category, bikeId, comment, createdAt } = parsed.data;
+    const { kind, title, amount, method, category, bikeId, comment, createdAt, workerId, commissionPct, commissionAmount } = parsed.data;
+    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
 
     // MASTER может создавать только ремонтные расходы
     if (
-      request.headers.get('x-admin-role') === 'MASTER' &&
+      isMaster &&
       (kind !== 'EXPENSE' || !category || !(MASTER_FINANCE_CATEGORIES as readonly string[]).includes(category))
     ) {
       return NextResponse.json(
         { error: 'Доступны только расходы категорий ремонта и запчастей' },
         { status: 403 }
       );
+    }
+
+    // Комиссия работника: для мастера — только по ставке работника,
+    // произвольные % и сумму может задавать владелец
+    let finalCommissionPct: number | null = null;
+    let finalCommissionAmount: number | null = null;
+    if (workerId) {
+      const worker = await prisma.worker.findUnique({ where: { id: workerId } });
+      if (!worker) {
+        return NextResponse.json({ error: 'Работник не найден' }, { status: 404 });
+      }
+      if (isMaster) {
+        finalCommissionPct = Number(worker.commissionPct);
+        finalCommissionAmount = Math.round(amount * finalCommissionPct) / 100;
+      } else {
+        finalCommissionPct =
+          commissionPct != null ? commissionPct : Number(worker.commissionPct);
+        finalCommissionAmount =
+          commissionAmount != null
+            ? commissionAmount
+            : Math.round(amount * finalCommissionPct) / 100;
+      }
     }
 
     if (bikeId) {
@@ -122,6 +145,9 @@ export async function POST(request: Request) {
         method: method || null,
         category: category || null,
         bikeId: bikeId || null,
+        workerId: workerId || null,
+        commissionPct: finalCommissionPct,
+        commissionAmount: finalCommissionAmount,
         comment: comment?.trim() || null,
         ...(createdAt ? { createdAt } : {}),
       },

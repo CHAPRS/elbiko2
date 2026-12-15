@@ -40,6 +40,7 @@ const MASTER_API_RULES: { prefix: string; methods: string[] }[] = [
   { prefix: '/api/admin/rents', methods: ['GET', 'PATCH'] }, // возврат/продление/оплата
   { prefix: '/api/admin/clients', methods: ['GET'] },
   { prefix: '/api/admin/documents', methods: ['GET', 'POST'] }, // prefill, create
+  { prefix: '/api/admin/workers', methods: ['GET'] }, // список для выбора себя в ремонте
 ];
 
 export function masterApiAllowed(pathname: string, method: string): boolean {

@@ -6,6 +6,7 @@ import { MileagePrompt } from '@/components/admin/MileagePrompt';
 import { BuyoutSection, Buyout } from '@/components/admin/BuyoutSection';
 import { BatterySection, Battery, BatteryRent } from '@/components/admin/BatterySection';
 import CollapsibleSection from '@/components/admin/CollapsibleSection';
+import { WorkersSection } from '@/components/admin/WorkersSection';
 import { buildMaxLink } from '@/lib/messenger';
 import { useAdminRole } from '@/lib/useAdminRole';
 
@@ -338,6 +339,28 @@ export default function DispatchPage() {
   const [debtorsOpen, setDebtorsOpen] = useState(false);
   const role = useAdminRole();
   const isMaster = role === 'MASTER';
+  const [workersList, setWorkersList] = useState<{ id: number; name: string; commissionPct: number }[]>([]);
+  const [miscWorkerId, setMiscWorkerId] = useState('');
+  const [miscCommPct, setMiscCommPct] = useState('');
+  const [miscCommAmount, setMiscCommAmount] = useState('');
+  const [serviceWorkerId, setServiceWorkerId] = useState('');
+
+  useEffect(() => {
+    fetch('/api/admin/workers')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.workers) {
+          setWorkersList(
+            d.workers.map((w: { id: number; name: string; commissionPct: number }) => ({
+              id: w.id,
+              name: w.name,
+              commissionPct: w.commissionPct,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -710,6 +733,7 @@ export default function DispatchPage() {
     setServiceBike(bike);
     setServiceWorks('');
     setServiceCost('');
+    setServiceWorkerId('');
   };
 
   // Отметка ТО: при указанной стоимости создаёт расход в «Прочих операциях» (SERVICE),
@@ -735,6 +759,7 @@ export default function DispatchPage() {
               category: 'SERVICE',
               bikeId: bike.id,
               comment: `ТО на ${bike.mileage.toLocaleString('ru-RU')} км${works ? `: ${works}` : ''}`,
+              workerId: serviceWorkerId ? Number(serviceWorkerId) : null,
             }),
           });
           const json = await res.json();
@@ -808,6 +833,9 @@ export default function DispatchPage() {
     setMiscCategory('');
     setMiscBikeId('');
     setMiscComment('');
+    setMiscWorkerId('');
+    setMiscCommPct('');
+    setMiscCommAmount('');
   };
 
   const startEditMisc = (tx: MiscTransaction) => {
@@ -841,6 +869,9 @@ export default function DispatchPage() {
         category: miscCategory || null,
         bikeId: miscBikeId ? Number(miscBikeId) : null,
         comment: miscComment.trim() || null,
+        workerId: miscWorkerId ? Number(miscWorkerId) : null,
+        commissionPct: miscCommPct !== '' ? Number(miscCommPct) : null,
+        commissionAmount: miscCommAmount !== '' ? Number(miscCommAmount) : null,
       };
       const res = await fetch(
         editingMisc ? `/api/admin/finance/${editingMisc.id}` : '/api/admin/finance',
@@ -1806,6 +1837,73 @@ export default function DispatchPage() {
                     placeholder="Доп. информация"
                   />
                 </div>
+                {miscKind === 'EXPENSE' && ['REPAIR', 'SERVICE', 'PARTS', 'TOOLS'].includes(miscCategory) && workersList.length > 0 && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">Работник (комиссия)</label>
+                      <select
+                        value={miscWorkerId}
+                        onChange={(e) => {
+                          setMiscWorkerId(e.target.value);
+                          const w = workersList.find((x) => x.id === Number(e.target.value));
+                          if (w) {
+                            setMiscCommPct(String(w.commissionPct));
+                            const a = Number(miscAmount);
+                            setMiscCommAmount(Number.isFinite(a) && a > 0 ? String(Math.round(a * w.commissionPct) / 100) : '');
+                          } else {
+                            setMiscCommPct('');
+                            setMiscCommAmount('');
+                          }
+                        }}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="">— без работника —</option>
+                        {workersList.map((w) => (
+                          <option key={w.id} value={w.id}>{w.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {miscWorkerId && !isMaster && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-400 mb-1">% комиссии</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={miscCommPct}
+                            onChange={(e) => {
+                              setMiscCommPct(e.target.value);
+                              const a = Number(miscAmount);
+                              const p = Number(e.target.value);
+                              if (Number.isFinite(a) && a > 0 && Number.isFinite(p)) {
+                                setMiscCommAmount(String(Math.round(a * p) / 100));
+                              }
+                            }}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-400 mb-1">Комиссия, ₽</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={miscCommAmount}
+                            onChange={(e) => setMiscCommAmount(e.target.value)}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {miscWorkerId && isMaster && (
+                      <div className="flex items-end pb-2">
+                        <p className="text-xs text-slate-500">
+                          Комиссия: {miscCommPct || '…'}% = {miscCommAmount ? `${miscCommAmount} ₽` : '…'}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
               <div className="flex gap-3">
@@ -2798,6 +2896,8 @@ export default function DispatchPage() {
             )}
           </CollapsibleSection>
         </div>
+
+        <WorkersSection isMaster={isMaster} onError={setError} onNotice={setNotice} />
       </div>
 
       {convertingLead && (
@@ -2981,6 +3081,24 @@ export default function DispatchPage() {
                 className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
               />
             </div>
+
+            {workersList.length > 0 && (
+              <div className="mb-5">
+                <label className="mb-1 block text-xs font-medium text-slate-400">
+                  Работник (комиссия, необязательно)
+                </label>
+                <select
+                  value={serviceWorkerId}
+                  onChange={(e) => setServiceWorkerId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
+                >
+                  <option value="">— без работника —</option>
+                  {workersList.map((w) => (
+                    <option key={w.id} value={w.id}>{w.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="flex gap-2">
               <button

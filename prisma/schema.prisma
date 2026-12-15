@@ -316,12 +316,20 @@ model MiscTransaction {
   title     String   // Предмет: "Ремонт", "Аренда аккумулятора", "Сопутствующие товары" и т.п.
   amount    Decimal  @db.Decimal(10, 2)
   method    String?  // Способ оплаты: CASH, SBP, CARD, TRANSFER
-  category  String?  // Категория: REPAIR, SERVICE, BATTERY, BATTERY_RENT, ACCESSORIES, GOODS, OTHER
+  category  String?  // Категория: REPAIR, SERVICE, BATTERY, BATTERY_RENT, ACCESSORIES, GOODS, OTHER, SALARY
   bikeId    Int?
   comment   String?  @db.Text
 
+  // Комиссия работника за ремонт (заполняется для ремонтных категорий)
+  workerId          Int?
+  commissionPct     Decimal? @db.Decimal(5, 2)  // % на момент записи
+  commissionAmount  Decimal? @db.Decimal(10, 2) // замороженная сумма комиссии
+  commissionPaid    Boolean  @default(false)
+  commissionPaidAt  DateTime?
+
   // Отношения
-  bike Bike? @relation(fields: [bikeId], references: [id], onDelete: SetNull)
+  bike   Bike?   @relation(fields: [bikeId], references: [id], onDelete: SetNull)
+  worker Worker? @relation(fields: [workerId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -329,6 +337,7 @@ model MiscTransaction {
   @@index([kind])
   @@index([createdAt])
   @@index([bikeId])
+  @@index([workerId])
 }
 
 // Журнал показаний пробега по байкам (вносится вручную)
@@ -543,4 +552,55 @@ model PartTransaction {
   @@index([partId])
   @@index([bikeId])
   @@index([kind])
+}
+
+// Работник мастерской (учёт смен и комиссий за ремонт)
+model Worker {
+  id            Int     @id @default(autoincrement())
+  name          String
+  active        Boolean @default(true)
+  shiftRate     Decimal @default(1500) @db.Decimal(10, 2) // фикс за отработанный день
+  commissionPct Decimal @default(40) @db.Decimal(5, 2)   // стандартный % за ремонт
+  note          String? @db.Text
+
+  shifts  WorkShift[]
+  repairs MiscTransaction[]
+  payouts WorkerPayout[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Отработанный день работника (галочка владельца)
+model WorkShift {
+  id       Int      @id @default(autoincrement())
+  workerId Int
+  date     DateTime @db.Date
+  amount   Decimal  @db.Decimal(10, 2) // сумма за день (по ставке на момент отметки)
+  paid     Boolean  @default(false)
+  paidAt   DateTime?
+  comment  String?
+
+  worker Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([workerId, date])
+  @@index([workerId])
+}
+
+// Выплата работнику (смены + комиссии); создаёт расход SALARY
+model WorkerPayout {
+  id                Int      @id @default(autoincrement())
+  workerId          Int
+  amount            Decimal  @db.Decimal(10, 2)
+  method            String? // CASH, SBP, CARD, TRANSFER
+  comment           String?  @db.Text
+  miscTransactionId Int?     @unique // связанный расход SALARY
+
+  worker Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([workerId])
 }

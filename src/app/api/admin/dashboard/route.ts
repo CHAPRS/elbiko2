@@ -100,6 +100,7 @@ export async function GET(request: Request) {
       rentRevenueByBike,
       miscPeriodTx,
       recentMisc,
+      repairDebts,
       buyoutPaidPeriod,
       activeBuyouts,
       pendingBuyoutAgg,
@@ -203,6 +204,8 @@ export async function GET(request: Request) {
           createdAt: true,
           method: true,
           category: true,
+          isDebt: true,
+          debtPaidAt: true,
         },
       }),
       prisma.miscTransaction.findMany({
@@ -210,7 +213,19 @@ export async function GET(request: Request) {
         take: 10,
         include: {
           bike: { select: { id: true, name: true, externalId: true } },
+          worker: { select: { id: true, name: true } },
+          user: { select: { id: true, name: true, phone: true } },
         },
+      }),
+      // Неоплаченные долги за ремонт (за всё время — дебиторка без периода)
+      prisma.miscTransaction.findMany({
+        where: { isDebt: true, debtPaidAt: null },
+        include: {
+          bike: { select: { id: true, name: true, externalId: true } },
+          worker: { select: { id: true, name: true } },
+          user: { select: { id: true, name: true, phone: true } },
+        },
+        orderBy: { createdAt: 'desc' },
       }),
       prisma.buyoutPayment.findMany({
         where: {
@@ -361,11 +376,15 @@ export async function GET(request: Request) {
         entry.battery += t.type === 'PAYMENT' ? Number(t.amount) : -Number(t.amount);
       }
     }
+    // Неоплаченная дебиторка (ремонт в долг) не считается доходом до оплаты
+    const isUnpaidDebt = (tx: { isDebt: boolean; debtPaidAt: Date | null }) =>
+      tx.isDebt && !tx.debtPaidAt;
+
     for (const tx of miscPeriodTx) {
       const key = localDayKey(tx.createdAt);
       const entry = byDay.get(key);
       if (entry) {
-        if (tx.kind === 'INCOME') entry.misc += Number(tx.amount);
+        if (tx.kind === 'INCOME' && !isUnpaidDebt(tx)) entry.misc += Number(tx.amount);
         else if (tx.kind === 'EXPENSE') entry.expense += Number(tx.amount);
       }
     }
@@ -402,8 +421,10 @@ export async function GET(request: Request) {
       const amount = Number(tx.amount);
       const isToday = tx.createdAt >= today && tx.createdAt < tomorrow;
       if (tx.kind === 'INCOME') {
-        miscIncomePeriod += amount;
-        if (isToday) miscIncomeToday += amount;
+        if (!isUnpaidDebt(tx)) {
+          miscIncomePeriod += amount;
+          if (isToday) miscIncomeToday += amount;
+        }
       } else if (tx.kind === 'EXPENSE') {
         expensesPeriod += amount;
         if (isToday) expensesToday += amount;
@@ -452,7 +473,7 @@ export async function GET(request: Request) {
       addMethodSum(t.method, t.type === 'PAYMENT' ? Number(t.amount) : -Number(t.amount))
     );
     miscPeriodTx
-      .filter((tx) => tx.kind === 'INCOME')
+      .filter((tx) => tx.kind === 'INCOME' && !isUnpaidDebt(tx))
       .forEach((tx) => addMethodSum(tx.method, Number(tx.amount)));
     buyoutPaidPeriod.forEach((bp) => addMethodSum(bp.method, Number(bp.amount)));
 
@@ -569,6 +590,7 @@ export async function GET(request: Request) {
       batteryIncomeToday: batteryRevenueToday,
       batteryIncomePeriod,
       batteryDebt: batteryRents.reduce((sum, r) => sum + r.debt, 0),
+      repairDebtTotal: repairDebts.reduce((s, t) => s + Number(t.amount), 0),
       incomeByMethod,
       expenseByCategory,
     };
@@ -609,6 +631,7 @@ export async function GET(request: Request) {
           totalIncomePeriod: 0,
           pendingBuyoutTotal: 0,
           partsValue: 0,
+          repairDebtTotal: 0,
           incomeByMethod: {},
           expenseByCategory: {},
         },
@@ -627,6 +650,7 @@ export async function GET(request: Request) {
         batteries,
         batteryRents: [],
         recentMisc: [],
+        repairDebts: [],
         buyouts: [],
         archivedBuyouts: [],
       });
@@ -650,6 +674,7 @@ export async function GET(request: Request) {
       batteries,
       batteryRents,
       recentMisc,
+      repairDebts,
       buyouts: activeBuyouts,
       archivedBuyouts,
     });

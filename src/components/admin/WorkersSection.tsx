@@ -14,6 +14,7 @@ interface Shift {
 interface RepairItem {
   id: number;
   title: string;
+  kind?: string;
   amount: number;
   commissionPct: number | null;
   commissionAmount: number | null;
@@ -507,6 +508,11 @@ export function WorkersSection({
                               <span className="text-slate-500">{fmtDay(r.createdAt)}</span>{' '}
                               {r.bike ? `${r.bike.name} · ` : ''}{r.title}
                               <span className="text-slate-500"> ({fmtMoney(r.amount)})</span>
+                              {r.kind === 'INCOME' && (
+                                <span className="ml-1 px-1 py-0.5 rounded bg-emerald-900/50 text-emerald-300 text-[10px]">
+                                  платит клиент
+                                </span>
+                              )}
                             </span>
                             <span className={`shrink-0 font-medium ${r.commissionPaid ? 'text-slate-500' : 'text-amber-300'}`}>
                               {r.commissionPct != null ? `${r.commissionPct}% = ` : ''}

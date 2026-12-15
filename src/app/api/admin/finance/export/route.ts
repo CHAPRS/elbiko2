@@ -163,12 +163,13 @@ export async function GET(request: Request) {
 
     for (const tx of miscTx) {
       const isIncome = tx.kind === 'INCOME';
+      const unpaidDebt = tx.isDebt && !tx.debtPaidAt;
       rows.push({
         date: tx.createdAt,
         source: 'Прочие операции',
-        subject: `${tx.title}${tx.bike?.name ? ` · ${tx.bike.name}` : ''}`,
+        subject: `${tx.title}${tx.bike?.name ? ` · ${tx.bike.name}` : ''}${unpaidDebt ? ' (долг)' : ''}`,
         category: tx.category ? CATEGORY_LABELS[tx.category] ?? tx.category : '',
-        kind: isIncome ? 'Доход' : 'Расход',
+        kind: isIncome ? (unpaidDebt ? 'Долг' : 'Доход') : 'Расход',
         amount: Number(tx.amount),
         method: tx.method ? METHOD_LABELS[tx.method] ?? tx.method : '',
         comment: tx.comment ?? '',

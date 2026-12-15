@@ -113,6 +113,10 @@ export const createMiscTransactionSchema = z.object({
   workerId: z.number().int().positive().optional().nullable(),
   commissionPct: z.number().finite().min(0).max(100).optional().nullable(),
   commissionAmount: z.number().finite().min(0).max(10000000).optional().nullable(),
+  // Ремонт за счёт клиента
+  partsAmount: z.number().finite().min(0).max(10000000).optional().nullable(),
+  isDebt: z.boolean().optional(),
+  userId: z.number().int().positive().optional().nullable(),
 });
 
 export const updateMiscTransactionSchema = z.object({
@@ -124,6 +128,11 @@ export const updateMiscTransactionSchema = z.object({
   bikeId: z.number().int().positive().optional().nullable(),
   comment: z.string().max(1000).optional().nullable(),
   createdAt: z.coerce.date().optional().nullable(),
+  // Ремонт за счёт клиента / закрытие долга
+  partsAmount: z.number().finite().min(0).max(10000000).optional().nullable(),
+  isDebt: z.boolean().optional(),
+  debtPaidAt: z.coerce.date().optional().nullable(),
+  userId: z.number().int().positive().optional().nullable(),
 });
 
 export const buyoutStatus = z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']);

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createMiscTransactionSchema } from '@/lib/validation';
-import { MASTER_FINANCE_CATEGORIES } from '@/lib/access';
+import { MASTER_FINANCE_CATEGORIES, maskPhone } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,11 +63,22 @@ export async function GET(request: Request) {
       where,
       include: {
         bike: { select: { id: true, name: true, externalId: true } },
+        worker: { select: { id: true, name: true } },
+        user: { select: { id: true, name: true, phone: true } },
       },
       orderBy: { createdAt: 'desc' },
       take,
     });
 
+    // MASTER: телефон должника маскируем как в остальных роутах
+    if (request.headers.get('x-admin-role') === 'MASTER') {
+      return NextResponse.json(
+        items.map((t) => ({
+          ...t,
+          user: t.user ? { ...t.user, phone: maskPhone(t.user.phone) } : t.user,
+        }))
+      );
+    }
     return NextResponse.json(items);
   } catch (error) {
     console.error('Ошибка GET /api/admin/finance:', error);
@@ -91,7 +102,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { kind, title, amount, method, category, bikeId, comment, createdAt, workerId, commissionPct, commissionAmount } = parsed.data;
+    const { kind, title, amount, method, category, bikeId, comment, createdAt, workerId, commissionPct, commissionAmount, partsAmount, isDebt, userId } = parsed.data;
     const isMaster = request.headers.get('x-admin-role') === 'MASTER';
 
     // MASTER может создавать только ремонтные расходы
@@ -106,7 +117,9 @@ export async function POST(request: Request) {
     }
 
     // Комиссия работника: для мастера — только по ставке работника,
-    // произвольные % и сумму может задавать владелец
+    // произвольные % и сумму может задавать владелец.
+    // База комиссии — сумма работы без запчастей (amount − partsAmount).
+    const commissionBase = Math.max(0, amount - (partsAmount ?? 0));
     let finalCommissionPct: number | null = null;
     let finalCommissionAmount: number | null = null;
     if (workerId) {
@@ -116,14 +129,21 @@ export async function POST(request: Request) {
       }
       if (isMaster) {
         finalCommissionPct = Number(worker.commissionPct);
-        finalCommissionAmount = Math.round(amount * finalCommissionPct) / 100;
+        finalCommissionAmount = Math.round(commissionBase * finalCommissionPct) / 100;
       } else {
         finalCommissionPct =
           commissionPct != null ? commissionPct : Number(worker.commissionPct);
         finalCommissionAmount =
           commissionAmount != null
             ? commissionAmount
-            : Math.round(amount * finalCommissionPct) / 100;
+            : Math.round(commissionBase * finalCommissionPct) / 100;
+      }
+    }
+
+    if (userId) {
+      const user = await prisma.user.findUnique({ where: { id: userId } });
+      if (!user) {
+        return NextResponse.json({ error: 'Клиент не найден' }, { status: 404 });
       }
     }
 
@@ -148,11 +168,16 @@ export async function POST(request: Request) {
         workerId: workerId || null,
         commissionPct: finalCommissionPct,
         commissionAmount: finalCommissionAmount,
+        partsAmount: partsAmount ?? null,
+        isDebt: isDebt ?? false,
+        userId: userId || null,
         comment: comment?.trim() || null,
         ...(createdAt ? { createdAt } : {}),
       },
       include: {
         bike: { select: { id: true, name: true, externalId: true } },
+        worker: { select: { id: true, name: true } },
+        user: { select: { id: true, name: true, phone: true } },
       },
     });
 

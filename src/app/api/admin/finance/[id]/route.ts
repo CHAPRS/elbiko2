@@ -28,6 +28,18 @@ export async function PATCH(
 
     const fields = parsed.data;
 
+    // MASTER не может закрывать долги и менять финансовые поля записи
+    if (
+      request.headers.get('x-admin-role') === 'MASTER' &&
+      (fields.debtPaidAt !== undefined ||
+        fields.isDebt !== undefined ||
+        fields.partsAmount !== undefined ||
+        fields.userId !== undefined ||
+        fields.kind === 'INCOME')
+    ) {
+      return NextResponse.json({ error: 'Недостаточно прав' }, { status: 403 });
+    }
+
     if (fields.bikeId) {
       const bike = await prisma.bike.findUnique({ where: { id: fields.bikeId } });
       if (!bike) {
@@ -53,12 +65,22 @@ export async function PATCH(
         ? { connect: { id: fields.bikeId } }
         : { disconnect: true };
     }
+    if (fields.partsAmount !== undefined) updateData.partsAmount = fields.partsAmount;
+    if (fields.isDebt !== undefined) updateData.isDebt = fields.isDebt;
+    if (fields.debtPaidAt !== undefined) updateData.debtPaidAt = fields.debtPaidAt;
+    if (fields.userId !== undefined) {
+      updateData.user = fields.userId
+        ? { connect: { id: fields.userId } }
+        : { disconnect: true };
+    }
 
     const item = await prisma.miscTransaction.update({
       where: { id },
       data: updateData,
       include: {
         bike: { select: { id: true, name: true, externalId: true } },
+        worker: { select: { id: true, name: true } },
+        user: { select: { id: true, name: true, phone: true } },
       },
     });
 

@@ -47,6 +47,7 @@ interface Stats {
   partsPositions: number;
   partsValue: number;
   partsLowStock: number;
+  repairDebtTotal?: number;
   incomeByMethod: Record<string, number>;
   expenseByCategory: Record<string, number>;
 }
@@ -136,6 +137,15 @@ interface MiscTransaction {
   bike?: { id: number; name: string; externalId?: string | null } | null;
   comment?: string | null;
   createdAt: string;
+  workerId?: number | null;
+  worker?: { id: number; name: string } | null;
+  commissionPct?: number | null;
+  commissionAmount?: number | null;
+  partsAmount?: number | null;
+  isDebt?: boolean;
+  debtPaidAt?: string | null;
+  userId?: number | null;
+  user?: { id: number; name: string; phone?: string | null } | null;
 }
 
 interface TopBike {
@@ -178,6 +188,7 @@ interface DashboardData {
   batteries: Battery[];
   batteryRents: BatteryRent[];
   recentMisc: MiscTransaction[];
+  repairDebts?: MiscTransaction[];
   buyouts: Buyout[];
   archivedBuyouts?: Buyout[];
 }
@@ -342,6 +353,12 @@ export default function DispatchPage() {
   const [miscWorkerId, setMiscWorkerId] = useState('');
   const [miscCommPct, setMiscCommPct] = useState('');
   const [miscCommAmount, setMiscCommAmount] = useState('');
+  const [miscPartsAmount, setMiscPartsAmount] = useState('');
+  const [miscIsDebt, setMiscIsDebt] = useState(false);
+  const [miscUserId, setMiscUserId] = useState('');
+  const [clientsList, setClientsList] = useState<{ id: number; name: string; phone: string }[]>([]);
+  const [debtPayId, setDebtPayId] = useState<number | null>(null);
+  const [debtPayMethod, setDebtPayMethod] = useState('CASH');
   const [serviceWorkerId, setServiceWorkerId] = useState('');
 
   useEffect(() => {
@@ -360,6 +377,25 @@ export default function DispatchPage() {
       })
       .catch(() => {});
   }, []);
+
+  // Список клиентов для выбора должника по ремонту — только владельцу
+  useEffect(() => {
+    if (role !== 'OWNER') return;
+    fetch('/api/admin/clients')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.clients) {
+          setClientsList(
+            d.clients.map((c: { id: number; name: string; phone: string }) => ({
+              id: c.id,
+              name: c.name,
+              phone: c.phone,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, [role]);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -835,6 +871,9 @@ export default function DispatchPage() {
     setMiscWorkerId('');
     setMiscCommPct('');
     setMiscCommAmount('');
+    setMiscPartsAmount('');
+    setMiscIsDebt(false);
+    setMiscUserId('');
   };
 
   const startEditMisc = (tx: MiscTransaction) => {
@@ -846,6 +885,12 @@ export default function DispatchPage() {
     setMiscCategory(tx.category || '');
     setMiscBikeId(tx.bikeId ? String(tx.bikeId) : '');
     setMiscComment(tx.comment || '');
+    setMiscWorkerId(tx.workerId ? String(tx.workerId) : '');
+    setMiscCommPct(tx.commissionPct != null ? String(tx.commissionPct) : '');
+    setMiscCommAmount(tx.commissionAmount != null ? String(tx.commissionAmount) : '');
+    setMiscPartsAmount(tx.partsAmount != null ? String(tx.partsAmount) : '');
+    setMiscIsDebt(!!tx.isDebt && !tx.debtPaidAt);
+    setMiscUserId(tx.userId ? String(tx.userId) : '');
   };
 
   const submitMisc = async () => {
@@ -871,6 +916,9 @@ export default function DispatchPage() {
         workerId: miscWorkerId ? Number(miscWorkerId) : null,
         commissionPct: miscCommPct !== '' ? Number(miscCommPct) : null,
         commissionAmount: miscCommAmount !== '' ? Number(miscCommAmount) : null,
+        partsAmount: miscPartsAmount !== '' ? Number(miscPartsAmount) : null,
+        isDebt: miscIsDebt,
+        userId: miscUserId ? Number(miscUserId) : null,
       };
       const res = await fetch(
         editingMisc ? `/api/admin/finance/${editingMisc.id}` : '/api/admin/finance',
@@ -914,10 +962,38 @@ export default function DispatchPage() {
     }
   };
 
-  const renderMiscTx = (tx: MiscTransaction) => (
+  const markDebtPaid = async (id: number) => {
+    try {
+      const res = await fetch(`/api/admin/finance/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          debtPaidAt: new Date().toISOString(),
+          method: debtPayMethod || 'CASH',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || 'Не удалось закрыть долг');
+        return;
+      }
+      setDebtPayId(null);
+      setNotice('Оплата долга получена');
+      fetchDashboard();
+      if (histItems !== null) fetchMiscHistory();
+    } catch {
+      setError('Нет связи с сервером');
+    }
+  };
+
+  const renderMiscTx = (tx: MiscTransaction) => {
+    const unpaidDebt = !!tx.isDebt && !tx.debtPaidAt;
+    return (
     <li
       key={tx.id}
-      className="border border-slate-800 rounded-lg p-3 bg-slate-950/50 flex items-start justify-between gap-3"
+      className={`border rounded-lg p-3 bg-slate-950/50 flex items-start justify-between gap-3 ${
+        unpaidDebt ? 'border-amber-800/60' : 'border-slate-800'
+      }`}
     >
       <div className="min-w-0">
         <p className="text-sm font-medium text-slate-100 truncate">
@@ -927,22 +1003,75 @@ export default function DispatchPage() {
               {' '}· {tx.bike.name}{tx.bike.externalId ? ` (ID: ${tx.bike.externalId})` : ''}
             </span>
           )}
+          {unpaidDebt && (
+            <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-300 text-[10px] font-semibold uppercase">
+              долг
+            </span>
+          )}
         </p>
         <p className="text-xs text-slate-500 mt-0.5">
           {formatDateTime(tx.createdAt)}
           {tx.category ? ` · ${CATEGORY_LABELS[tx.category] || tx.category}` : ''}
           {tx.method ? ` · ${METHOD_LABELS[tx.method] || tx.method}` : ''}
+          {tx.user ? ` · ${tx.user.name}` : ''}
           {tx.comment ? ` · ${tx.comment}` : ''}
         </p>
+        {tx.commissionAmount != null && tx.worker && (
+          <p className="text-xs text-amber-400/80 mt-0.5">
+            мастеру{tx.partsAmount != null && tx.partsAmount > 0 ? ' (с работы)' : ''}: {tx.commissionPct != null ? `${tx.commissionPct}% = ` : ''}{formatMoney(Number(tx.commissionAmount))}
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <span
           className={`text-sm font-semibold ${
-            tx.kind === 'INCOME' ? 'text-emerald-400' : 'text-rose-400'
+            unpaidDebt
+              ? 'text-amber-400'
+              : tx.kind === 'INCOME'
+                ? 'text-emerald-400'
+                : 'text-rose-400'
           }`}
         >
           {tx.kind === 'INCOME' ? '+' : '−'}{formatMoney(Number(tx.amount))}
         </span>
+        {unpaidDebt && !isMaster && (
+          debtPayId === tx.id ? (
+            <span className="flex items-center gap-1">
+              <select
+                value={debtPayMethod}
+                onChange={(e) => setDebtPayMethod(e.target.value)}
+                className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-slate-200"
+              >
+                <option value="CASH">Наличные</option>
+                <option value="SBP">СБП</option>
+                <option value="CARD">Карта</option>
+                <option value="TRANSFER">Перевод</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => markDebtPaid(tx.id)}
+                className="px-2 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-xs transition-colors"
+              >
+                ✓
+              </button>
+              <button
+                type="button"
+                onClick={() => setDebtPayId(null)}
+                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs transition-colors"
+              >
+                ✕
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => { setDebtPayId(tx.id); setDebtPayMethod('CASH'); }}
+              className="px-2 py-1 bg-emerald-900/60 hover:bg-emerald-800 text-emerald-300 rounded text-xs transition-colors"
+            >
+              Оплата получена
+            </button>
+          )
+        )}
         <button
           type="button"
           onClick={() => startEditMisc(tx)}
@@ -959,7 +1088,8 @@ export default function DispatchPage() {
         </button>
       </div>
     </li>
-  );
+    );
+  };
 
   const nowTsEarly = Date.now();
   const DAY_MS_EARLY = 24 * 60 * 60 * 1000;
@@ -1002,6 +1132,7 @@ export default function DispatchPage() {
         { label: 'Средний чек', value: data.stats.averageCheck, color: 'text-slate-200' },
         { label: 'Неудачи / возвраты', value: data.stats.failedRefundedRevenue, color: 'text-slate-400' },
         { label: `Прочие доходы за ${periodDaysLabel} дн.`, value: data.stats.miscIncomePeriod, color: 'text-emerald-300' },
+        { label: 'Долги за ремонт', value: data.stats.repairDebtTotal ?? 0, color: 'text-amber-300' },
         { label: `Доход по выкупам за ${periodDaysLabel} дн.`, value: data.stats.buyoutIncomePeriod, color: 'text-cyan-300' },
         { label: `Расходы за ${periodDaysLabel} дн.`, value: data.stats.expensesPeriod, color: 'text-rose-300' },
         { label: `Прибыль за ${periodDaysLabel} дн.`, value: data.stats.netProfitPeriod, color: 'text-lime-400' },
@@ -1836,7 +1967,55 @@ export default function DispatchPage() {
                     placeholder="Доп. информация"
                   />
                 </div>
-                {miscKind === 'EXPENSE' && ['REPAIR', 'SERVICE', 'PARTS', 'TOOLS'].includes(miscCategory) && workersList.length > 0 && (
+                {miscKind === 'INCOME' && ['REPAIR', 'SERVICE'].includes(miscCategory) && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">в т.ч. запчасти, ₽</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={miscPartsAmount}
+                        onChange={(e) => {
+                          setMiscPartsAmount(e.target.value);
+                          const base = Number(miscAmount) - Number(e.target.value || 0);
+                          const p = Number(miscCommPct);
+                          if (Number.isFinite(base) && base > 0 && Number.isFinite(p)) {
+                            setMiscCommAmount(String(Math.round(base * p) / 100));
+                          }
+                        }}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                        placeholder="0"
+                      />
+                    </div>
+                    <div className="flex flex-col justify-end gap-2">
+                      <label className="flex items-center gap-2 text-sm text-slate-300 cursor-pointer pb-1">
+                        <input
+                          type="checkbox"
+                          checked={miscIsDebt}
+                          onChange={(e) => setMiscIsDebt(e.target.checked)}
+                          className="w-4 h-4 accent-amber-500"
+                        />
+                        В долг (оплата позже)
+                      </label>
+                      {miscIsDebt && (
+                        <select
+                          value={miscUserId}
+                          onChange={(e) => setMiscUserId(e.target.value)}
+                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
+                        >
+                          <option value="">— должник: не из базы —</option>
+                          {clientsList.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}{c.phone ? ` · ${c.phone}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </>
+                )}
+                {((miscKind === 'EXPENSE' && ['REPAIR', 'SERVICE', 'PARTS', 'TOOLS'].includes(miscCategory)) ||
+                  (miscKind === 'INCOME' && ['REPAIR', 'SERVICE'].includes(miscCategory))) && workersList.length > 0 && (
                   <>
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">Работник (комиссия)</label>
@@ -1847,8 +2026,8 @@ export default function DispatchPage() {
                           const w = workersList.find((x) => x.id === Number(e.target.value));
                           if (w) {
                             setMiscCommPct(String(w.commissionPct));
-                            const a = Number(miscAmount);
-                            setMiscCommAmount(Number.isFinite(a) && a > 0 ? String(Math.round(a * w.commissionPct) / 100) : '');
+                            const base = Number(miscAmount) - Number(miscPartsAmount || 0);
+                            setMiscCommAmount(Number.isFinite(base) && base > 0 ? String(Math.round(base * w.commissionPct) / 100) : '');
                           } else {
                             setMiscCommPct('');
                             setMiscCommAmount('');
@@ -1873,10 +2052,10 @@ export default function DispatchPage() {
                             value={miscCommPct}
                             onChange={(e) => {
                               setMiscCommPct(e.target.value);
-                              const a = Number(miscAmount);
+                              const base = Number(miscAmount) - Number(miscPartsAmount || 0);
                               const p = Number(e.target.value);
-                              if (Number.isFinite(a) && a > 0 && Number.isFinite(p)) {
-                                setMiscCommAmount(String(Math.round(a * p) / 100));
+                              if (Number.isFinite(base) && base > 0 && Number.isFinite(p)) {
+                                setMiscCommAmount(String(Math.round(base * p) / 100));
                               }
                             }}
                             className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500"
@@ -1925,6 +2104,20 @@ export default function DispatchPage() {
                 )}
               </div>
             </div>
+
+            {data && (data.repairDebts?.length ?? 0) > 0 && (
+              <div className="mb-5">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-amber-300">Долги за ремонт</h3>
+                  <span className="text-xs font-semibold text-amber-400">
+                    {formatMoney(data.stats.repairDebtTotal ?? 0)}
+                  </span>
+                </div>
+                <ul className="space-y-2">
+                  {(data.repairDebts ?? []).map((tx) => renderMiscTx(tx))}
+                </ul>
+              </div>
+            )}
 
             <div>
               <div className="flex items-center justify-between mb-3">

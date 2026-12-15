@@ -67,6 +67,7 @@ export async function GET(request: Request) {
         repairs: w.repairs.map((r) => ({
           id: r.id,
           title: r.title,
+          kind: r.kind,
           amount: Number(r.amount),
           commissionPct: r.commissionPct != null ? Number(r.commissionPct) : null,
           commissionAmount: r.commissionAmount != null ? Number(r.commissionAmount) : null,

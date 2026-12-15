@@ -91,9 +91,10 @@ model User {
   birthDate       String? // дата рождения
   address         String? // адрес регистрации
 
-  rentalSessions RentalSession[]
-  rents          Rent[]
-  batteryRents   BatteryRent[]
+  rentalSessions   RentalSession[]
+  rents            Rent[]
+  batteryRents     BatteryRent[]
+  miscTransactions MiscTransaction[]
 }
 
 // Новая модель Сессии Аренды (RentalSession)
@@ -327,9 +328,17 @@ model MiscTransaction {
   commissionPaid    Boolean  @default(false)
   commissionPaidAt  DateTime?
 
+  // Ремонт за счёт клиента: доля запчастей в сумме (комиссия считается
+  // с amount − partsAmount) и дебиторка до оплаты
+  partsAmount Decimal?  @db.Decimal(10, 2)
+  isDebt      Boolean   @default(false)
+  debtPaidAt  DateTime?
+  userId      Int? // должник — клиент из базы (User)
+
   // Отношения
   bike   Bike?   @relation(fields: [bikeId], references: [id], onDelete: SetNull)
   worker Worker? @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -338,6 +347,7 @@ model MiscTransaction {
   @@index([createdAt])
   @@index([bikeId])
   @@index([workerId])
+  @@index([userId])
 }
 
 // Журнал показаний пробега по байкам (вносится вручную)

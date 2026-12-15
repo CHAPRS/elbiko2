@@ -6,7 +6,6 @@ import { MileagePrompt } from '@/components/admin/MileagePrompt';
 import { BuyoutSection, Buyout } from '@/components/admin/BuyoutSection';
 import { BatterySection, Battery, BatteryRent } from '@/components/admin/BatterySection';
 import CollapsibleSection from '@/components/admin/CollapsibleSection';
-import { WorkersSection } from '@/components/admin/WorkersSection';
 import { buildMaxLink } from '@/lib/messenger';
 import { useAdminRole } from '@/lib/useAdminRole';
 
@@ -2896,8 +2895,6 @@ export default function DispatchPage() {
             )}
           </CollapsibleSection>
         </div>
-
-        <WorkersSection isMaster={isMaster} onError={setError} onNotice={setNotice} />
       </div>
 
       {convertingLead && (

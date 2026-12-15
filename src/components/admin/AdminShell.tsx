@@ -9,6 +9,7 @@ const NAV = [
   { href: '/admin/dispatch', label: 'Диспетчерская' },
   { href: '/admin', label: 'Автопарк' },
   { href: '/admin/parts', label: 'Склад' },
+  { href: '/admin/workers', label: 'Работники' },
   { href: '/admin/bike-stats', label: 'Статистика' },
   { href: '/admin/leads', label: 'Заявки' },
   { href: '/admin/rents', label: 'Аренды' },

@@ -12,6 +12,7 @@ const MASTER_PAGE_PREFIXES = [
   '/admin/rents',
   '/admin/clients',
   '/admin/documents',
+  '/admin/workers',
 ];
 
 export function masterPageAllowed(pathname: string): boolean {

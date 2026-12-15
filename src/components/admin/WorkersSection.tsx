@@ -232,8 +232,8 @@ export function WorkersSection({
     <CollapsibleSection
       id="sec-workers"
       storageKey="workers"
-      title="Работники: смены и комиссии"
-      defaultOpen={!isMaster}
+      title="Смены и комиссии"
+      defaultOpen={true}
       className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4"
       summary={
         workers.length > 0 && !isMaster ? (

@@ -96,6 +96,7 @@ const STATUS_STYLES: Record<string, string> = {
 const TX_LABELS: Record<string, string> = {
   PAYMENT: 'Оплата',
   EXTEND: 'Продление',
+  EXTEND_PAID: 'Продление + оплата',
   REFUND: 'Возврат',
   PENALTY: 'Штраф',
   DEPOSIT: 'Залог',

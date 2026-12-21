@@ -133,30 +133,91 @@ export async function GET(request: Request, { params }: { params: { id: string }
       };
     });
 
-    // Единая лента платежей по всем арендам клиента
+    // Единая лента платежей по всем арендам клиента.
+    // Пара EXTEND+PAYMENT, созданная одной операцией «продлить и оплатить»
+    // (окно 5 сек — записи пишутся в одной транзакции), схлопывается в одну строку.
+    const PAIR_WINDOW_MS = 5000;
     const timeline = [
-      ...user.rents.flatMap((r) =>
-        r.rentTransactions.map((t) => ({
-          id: `r-${t.id}`,
-          date: t.createdAt,
-          label: `Аренда #${r.id} · ${r.bike?.name ?? ''}`,
-          type: t.type,
-          amount: Number(t.amount),
-          method: t.method,
-          comment: t.comment,
-        }))
-      ),
-      ...user.batteryRents.flatMap((r) =>
-        r.transactions.map((t) => ({
-          id: `b-${t.id}`,
-          date: t.createdAt,
-          label: `АКБ #${r.id} · ${r.battery?.name ?? ''}`,
-          type: t.type,
-          amount: Number(t.amount),
-          method: t.method,
-          comment: t.comment,
-        }))
-      ),
+      ...user.rents.flatMap((r) => {
+        const out: {
+          id: string; date: Date; label: string; type: string;
+          amount: number; method: string | null; comment: string | null;
+        }[] = [];
+        const txs = r.rentTransactions;
+        for (let i = 0; i < txs.length; i++) {
+          const t = txs[i];
+          const next = txs[i + 1];
+          if (
+            t.type === 'EXTEND' &&
+            next?.type === 'PAYMENT' &&
+            next.createdAt.getTime() - t.createdAt.getTime() <= PAIR_WINDOW_MS
+          ) {
+            out.push({
+              id: `r-${t.id}-${next.id}`,
+              date: next.createdAt,
+              label: `Аренда #${r.id} · ${r.bike?.name ?? ''}`,
+              type: 'EXTEND_PAID',
+              amount: Number(next.amount),
+              method: next.method,
+              comment: `${t.comment ?? 'Продление'} · начислено ${Number(t.amount)} ₽${
+                next.comment ? ` · ${next.comment}` : ''
+              }`,
+            });
+            i++;
+            continue;
+          }
+          out.push({
+            id: `r-${t.id}`,
+            date: t.createdAt,
+            label: `Аренда #${r.id} · ${r.bike?.name ?? ''}`,
+            type: t.type,
+            amount: Number(t.amount),
+            method: t.method,
+            comment: t.comment,
+          });
+        }
+        return out;
+      }),
+      ...user.batteryRents.flatMap((r) => {
+        const out: {
+          id: string; date: Date; label: string; type: string;
+          amount: number; method: string | null; comment: string | null;
+        }[] = [];
+        const txs = r.transactions;
+        for (let i = 0; i < txs.length; i++) {
+          const t = txs[i];
+          const next = txs[i + 1];
+          if (
+            t.type === 'EXTEND' &&
+            next?.type === 'PAYMENT' &&
+            next.createdAt.getTime() - t.createdAt.getTime() <= PAIR_WINDOW_MS
+          ) {
+            out.push({
+              id: `b-${t.id}-${next.id}`,
+              date: next.createdAt,
+              label: `АКБ #${r.id} · ${r.battery?.name ?? ''}`,
+              type: 'EXTEND_PAID',
+              amount: Number(next.amount),
+              method: next.method,
+              comment: `${t.comment ?? 'Продление'} · начислено ${Number(t.amount)} ₽${
+                next.comment ? ` · ${next.comment}` : ''
+              }`,
+            });
+            i++;
+            continue;
+          }
+          out.push({
+            id: `b-${t.id}`,
+            date: t.createdAt,
+            label: `АКБ #${r.id} · ${r.battery?.name ?? ''}`,
+            type: t.type,
+            amount: Number(t.amount),
+            method: t.method,
+            comment: t.comment,
+          });
+        }
+        return out;
+      }),
     ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
     const totalRevenue = Math.round(

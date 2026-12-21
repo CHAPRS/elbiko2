@@ -41,9 +41,13 @@ async function getKey(): Promise<CryptoKey> {
 export const ADMIN_ROLES = ['OWNER', 'DISPATCHER', 'MASTER'] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
-export async function createAdminSessionToken(role: AdminRole = 'OWNER'): Promise<string> {
+export async function createAdminSessionToken(
+  role: AdminRole = 'OWNER',
+  impersonatedBy: AdminRole | null = null
+): Promise<string> {
   const key = await getKey();
-  const payloadObj = { type: 'admin', role };
+  const payloadObj: { type: string; role: AdminRole; imp?: AdminRole } = { type: 'admin', role };
+  if (impersonatedBy) payloadObj.imp = impersonatedBy;
   const payload = new TextEncoder().encode(JSON.stringify(payloadObj));
   const signature = await crypto.subtle.sign('HMAC', key, payload as any);
   return `${base64UrlEncode(payload.buffer)}.${base64UrlEncode(signature)}`;
@@ -52,19 +56,20 @@ export async function createAdminSessionToken(role: AdminRole = 'OWNER'): Promis
 export interface AdminSessionResult {
   valid: boolean;
   role: AdminRole | null;
+  impersonatedBy: AdminRole | null;
 }
 
 export async function verifyAdminSessionToken(token: string | undefined): Promise<AdminSessionResult> {
-  if (!token) return { valid: false, role: null };
+  if (!token) return { valid: false, role: null, impersonatedBy: null };
 
   try {
     getSessionSecret();
   } catch {
-    return { valid: false, role: null };
+    return { valid: false, role: null, impersonatedBy: null };
   }
 
   const [payloadB64, signatureB64] = token.split('.');
-  if (!payloadB64 || !signatureB64) return { valid: false, role: null };
+  if (!payloadB64 || !signatureB64) return { valid: false, role: null, impersonatedBy: null };
 
   try {
     const payload = await base64UrlDecode(payloadB64);
@@ -76,10 +81,11 @@ export async function verifyAdminSessionToken(token: string | undefined): Promis
       signature as any,
       payload as any
     );
-    if (!valid) return { valid: false, role: null };
+    if (!valid) return { valid: false, role: null, impersonatedBy: null };
 
     const text = new TextDecoder().decode(payload);
     let role: AdminRole = 'OWNER';
+    let impersonatedBy: AdminRole | null = null;
 
     if (text === 'admin') {
       role = 'OWNER';
@@ -88,10 +94,14 @@ export async function verifyAdminSessionToken(token: string | undefined): Promis
       if (ADMIN_ROLES.includes(parsed.role)) {
         role = parsed.role as AdminRole;
       }
+      // Флаг «просмотр от имени»: OWNER смотрит интерфейс мастера
+      if (ADMIN_ROLES.includes(parsed.imp)) {
+        impersonatedBy = parsed.imp as AdminRole;
+      }
     }
 
-    return { valid: true, role };
+    return { valid: true, role, impersonatedBy };
   } catch {
-    return { valid: false, role: null };
+    return { valid: false, role: null, impersonatedBy: null };
   }
 }

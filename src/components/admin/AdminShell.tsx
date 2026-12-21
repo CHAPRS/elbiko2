@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import React from 'react';
-import { useAdminRole } from '@/lib/useAdminRole';
+import { useAdminSession } from '@/lib/useAdminRole';
 
 const NAV = [
   { href: '/admin/dispatch', label: 'Диспетчерская' },
@@ -34,8 +34,21 @@ function isActive(pathname: string, href: string): boolean {
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const role = useAdminRole();
+  const { role, impersonatedBy } = useAdminSession();
   const nav = role === 'MASTER' ? NAV.filter((i) => !MASTER_HIDDEN.includes(i.href)) : NAV;
+
+  const switchRole = async (target: 'OWNER' | 'MASTER') => {
+    try {
+      const res = await fetch('/api/admin/impersonate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: target }),
+      });
+      if (res.ok) window.location.assign('/admin/dispatch');
+    } catch {
+      /* молча — повторная попытка кнопкой */
+    }
+  };
 
   return (
     <div className="min-h-screen flex bg-slate-950 text-slate-100">
@@ -66,12 +79,37 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="mt-auto px-2 text-xs text-slate-500">
+        <div className="mt-auto px-2 text-xs text-slate-500 space-y-2">
           <p>Роль: {ROLE_LABELS[role] ?? role}</p>
+          {role === 'OWNER' && !impersonatedBy && (
+            <button
+              type="button"
+              onClick={() => switchRole('MASTER')}
+              className="w-full px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition-colors"
+            >
+              👁 Вид мастера
+            </button>
+          )}
+          {impersonatedBy === 'OWNER' && (
+            <button
+              type="button"
+              onClick={() => switchRole('OWNER')}
+              className="w-full px-2 py-1.5 rounded bg-amber-700 hover:bg-amber-600 text-white text-xs transition-colors"
+            >
+              ← Вернуться к владельцу
+            </button>
+          )}
         </div>
       </aside>
 
-      <main className="flex-1 overflow-auto">{children}</main>
+      <main className="flex-1 overflow-auto">
+        {impersonatedBy === 'OWNER' && (
+          <div className="sticky top-0 z-40 px-4 py-1.5 bg-amber-600/90 text-slate-950 text-xs font-medium text-center">
+            Режим просмотра: вы видите интерфейс мастера (как владелец)
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

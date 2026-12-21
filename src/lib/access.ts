@@ -32,6 +32,7 @@ const MASTER_API_RULES: { prefix: string; methods: string[] }[] = [
   { prefix: '/api/admin/finance/export', methods: [] },
   // Разрешённое
   { prefix: '/api/admin/me', methods: ['GET'] },
+  { prefix: '/api/admin/impersonate', methods: ['POST'] }, // возврат из просмотра
   { prefix: '/api/admin/dashboard', methods: ['GET'] },
   { prefix: '/api/admin/bikes/', methods: ['GET', 'POST', 'PATCH'] }, // mileage, history, [id]
   { prefix: '/api/admin/bikes', methods: ['GET', 'PATCH'] },

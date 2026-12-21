@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { leadStatus, createLeadManualSchema } from '@/lib/validation';
 import { upsertContactByPhone } from '@/lib/contact';
-import { maskPhone } from '@/lib/access';
 
 function daysBetween(start: Date, end: Date): number {
   const ms = new Date(end).getTime() - new Date(start).getTime();
@@ -43,11 +42,7 @@ export async function GET(request: Request) {
       },
     });
 
-    // MASTER: телефоны маскируются — доступен только просмотр
-    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
-    return NextResponse.json(
-      isMaster ? leads.map((l) => ({ ...l, phone: maskPhone(l.phone) })) : leads
-    );
+    return NextResponse.json(leads);
   } catch (error) {
     console.error('Ошибка при получении заявок:', error);
     return NextResponse.json(

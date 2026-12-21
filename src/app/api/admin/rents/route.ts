@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ledgerDebt } from '@/lib/rentLedger';
 import { reconcileFleetStatuses } from '@/lib/fleet';
-import { maskPhone } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,14 +50,9 @@ export async function GET(request: Request) {
     });
 
     // paidTotal — внесённая сумма (PAYMENT − REFUND), debt = цена + штрафы − внесено
-    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
     const result = rents.map((r) => {
       const { rentTransactions, ...rest } = r;
-      const base = { ...rest, ...ledgerDebt(Number(r.totalPrice), rentTransactions) };
-      // MASTER: телефон клиента маскируется в просмотре аренд
-      return isMaster && base.user
-        ? { ...base, user: { ...base.user, phone: maskPhone(base.user.phone) } }
-        : base;
+      return { ...rest, ...ledgerDebt(Number(r.totalPrice), rentTransactions) };
     });
 
     return NextResponse.json(result);

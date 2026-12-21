@@ -85,6 +85,7 @@ export default function PartsPage() {
   const [history, setHistory] = useState<PartTransaction[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [lowOnly, setLowOnly] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const fetchParts = async () => {
     try {
@@ -261,7 +262,17 @@ export default function PartsPage() {
   const stockValue = (p: Part) => Number(p.stockQty) * Number(p.lastPrice ?? 0);
   const isLow = (p: Part) => p.minQty != null && Number(p.stockQty) <= Number(p.minQty);
   const lowParts = parts.filter(isLow);
-  const visibleParts = lowOnly ? lowParts : parts;
+  // Поиск по наименованию/артикулу: все слова запроса должны встречаться
+  // где угодно в строке (не только с начала), регистр не важен
+  const searchWords = searchQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matchesSearch = (p: Part) =>
+    searchWords.length === 0 ||
+    searchWords.every((w) =>
+      p.name.toLowerCase().includes(w) ||
+      (p.sku ?? '').toLowerCase().includes(w)
+    );
+  const searchedParts = parts.filter(matchesSearch);
+  const visibleParts = lowOnly ? searchedParts.filter(isLow) : searchedParts;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6 font-sans">
@@ -306,6 +317,13 @@ export default function PartsPage() {
         </div>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Поиск по названию или артикулу…"
+            className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 w-72"
+          />
           <button
             onClick={() => setLowOnly(!lowOnly)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -345,7 +363,9 @@ export default function PartsPage() {
                   <tr><td colSpan={8} className="p-8 text-center text-slate-400">
                     {parts.length === 0
                       ? 'Склад пуст — добавьте первую позицию'
-                      : 'Нет позиций ниже минимального остатка'}
+                      : searchQuery.trim()
+                        ? `По запросу «${searchQuery.trim()}» ничего не найдено`
+                        : 'Нет позиций ниже минимального остатка'}
                   </td></tr>
                 ) : (
                   visibleParts.map((p) => (

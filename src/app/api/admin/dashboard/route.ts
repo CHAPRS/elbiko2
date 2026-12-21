@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ledgerDebt } from '@/lib/rentLedger';
 import { reconcileFleetStatuses } from '@/lib/fleet';
-import { maskPhone } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -635,7 +634,7 @@ export async function GET(request: Request) {
           incomeByMethod: {},
           expenseByCategory: {},
         },
-        newLeads: newLeads.map((l) => ({ ...l, phone: maskPhone(l.phone) })),
+        newLeads,
         activeRents: activeRents.filter((r) => new Date(r.endDate) <= endOfToday),
         overdueRents: [],
         returningToday,

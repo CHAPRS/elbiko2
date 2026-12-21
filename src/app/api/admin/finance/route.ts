@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createMiscTransactionSchema } from '@/lib/validation';
-import { MASTER_FINANCE_CATEGORIES, maskPhone } from '@/lib/access';
+import { MASTER_FINANCE_CATEGORIES } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,15 +70,6 @@ export async function GET(request: Request) {
       take,
     });
 
-    // MASTER: телефон должника маскируем как в остальных роутах
-    if (request.headers.get('x-admin-role') === 'MASTER') {
-      return NextResponse.json(
-        items.map((t) => ({
-          ...t,
-          user: t.user ? { ...t.user, phone: maskPhone(t.user.phone) } : t.user,
-        }))
-      );
-    }
     return NextResponse.json(items);
   } catch (error) {
     console.error('Ошибка GET /api/admin/finance:', error);

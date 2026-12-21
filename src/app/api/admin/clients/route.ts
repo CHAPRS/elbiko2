@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { computeClientRating, hasVisibleDebt } from '@/lib/clients';
-import { maskPhone } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,11 +109,7 @@ export async function GET(request: Request) {
       return tb - ta;
     });
 
-    // MASTER: телефоны маскируются — доступен только просмотр
-    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
-    return NextResponse.json({
-      clients: isMaster ? clients.map((c) => ({ ...c, phone: maskPhone(c.phone) })) : clients,
-    });
+    return NextResponse.json({ clients });
   } catch (error) {
     console.error('Ошибка загрузки клиентов:', error);
     return NextResponse.json({ error: 'Не удалось загрузить клиентов' }, { status: 500 });

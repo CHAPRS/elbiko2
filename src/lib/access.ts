@@ -54,9 +54,3 @@ export function masterApiAllowed(pathname: string, method: string): boolean {
   }
   return false;
 }
-
-// Маскировка телефона для read-only зон мастера: цифры кроме двух последних → •
-export function maskPhone<T extends string | null | undefined>(phone: T): T {
-  if (!phone) return phone;
-  return phone.replace(/\d(?=\d{2})/g, '•') as T;
-}

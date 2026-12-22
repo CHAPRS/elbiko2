@@ -100,6 +100,7 @@ const TX_LABELS: Record<string, string> = {
   REFUND: 'Возврат',
   PENALTY: 'Штраф',
   DEPOSIT: 'Залог',
+  NOTE: 'Событие',
 };
 
 const LEAD_STATUS: Record<string, string> = {
@@ -446,8 +447,8 @@ export default function ClientCardPage() {
                         {TX_LABELS[t.type] || t.type} · {t.label}
                       </span>
                       <span className={t.type === 'REFUND' ? 'text-rose-400' : 'text-emerald-400'}>
-                        {t.type === 'REFUND' ? '−' : ''}
-                        {formatMoney(t.amount)}
+                        {t.type === 'NOTE' ? '' : t.type === 'REFUND' ? '−' : ''}
+                        {t.type === 'NOTE' ? '' : formatMoney(t.amount)}
                       </span>
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">

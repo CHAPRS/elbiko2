@@ -20,6 +20,7 @@ const TYPE_LABELS: Record<string, string> = {
   REFUND: 'Возврат',
   PENALTY: 'Штраф',
   DEPOSIT: 'Залог',
+  NOTE: 'Событие',
 };
 
 const TYPE_STYLES: Record<string, string> = {
@@ -28,6 +29,7 @@ const TYPE_STYLES: Record<string, string> = {
   REFUND: 'text-amber-400',
   PENALTY: 'text-orange-400',
   DEPOSIT: 'text-violet-400',
+  NOTE: 'text-sky-400',
 };
 
 const METHODS: Record<string, string> = {
@@ -205,9 +207,11 @@ export function TxJournal({
                   <span className={`font-medium ${TYPE_STYLES[t.type] ?? 'text-slate-300'}`}>
                     {TYPE_LABELS[t.type] ?? t.type}
                   </span>
-                  <span className="text-slate-200">
-                    {Number(t.amount).toLocaleString('ru-RU')} ₽
-                  </span>
+                  {t.type !== 'NOTE' && (
+                    <span className="text-slate-200">
+                      {Number(t.amount).toLocaleString('ru-RU')} ₽
+                    </span>
+                  )}
                   {t.method && (
                     <span className="text-slate-500">{METHODS[t.method] ?? t.method}</span>
                   )}

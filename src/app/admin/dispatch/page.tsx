@@ -6,6 +6,7 @@ import { MileagePrompt } from '@/components/admin/MileagePrompt';
 import { BuyoutSection, Buyout } from '@/components/admin/BuyoutSection';
 import { BatterySection, Battery, BatteryRent } from '@/components/admin/BatterySection';
 import CollapsibleSection from '@/components/admin/CollapsibleSection';
+import { ReminderModal } from '@/components/admin/ReminderModal';
 import { buildMaxLink } from '@/lib/messenger';
 import { useAdminRole } from '@/lib/useAdminRole';
 
@@ -111,6 +112,9 @@ interface Rent {
   debt?: number;
   penaltiesTotal?: number;
   debtDueDate?: string | null;
+  reminderAt?: string | null;
+  reminderNote?: string | null;
+  lastRemindedAt?: string | null;
   bundleBatteries?: { id: number; name: string; serialNumber?: string | null; capacityAh?: number | null }[];
   user: RentUser;
   bike: RentBike;
@@ -324,6 +328,7 @@ export default function DispatchPage() {
   const [payDue, setPayDue] = useState('');
   const [payBusy, setPayBusy] = useState(false);
   const [penRent, setPenRent] = useState<Rent | null>(null);
+  const [remRent, setRemRent] = useState<Rent | null>(null);
   const [penAmount, setPenAmount] = useState('');
   const [penComment, setPenComment] = useState('');
   const [penPaid, setPenPaid] = useState(false);
@@ -1526,6 +1531,19 @@ export default function DispatchPage() {
     }
   })();
 
+  // План на сегодня: возвраты, просрочки, задачи-напоминания, новые заявки
+  const tomorrowStartTs = todayTs + DAY_MS;
+  const planReturnsToday =
+    (data?.activeRents ?? []).filter((r) => dayStartTs(r.endDate) === todayTs).length +
+    (data?.batteryRents ?? []).filter((r) => dayStartTs(r.endDate) === todayTs).length;
+  const planOverdue =
+    (data?.activeRents ?? []).filter((r) => isReturnOverdue(r.endDate)).length +
+    (data?.batteryRents ?? []).filter((r) => isReturnOverdue(r.endDate)).length;
+  const planTasks = (data?.activeRents ?? []).filter(
+    (r) => r.reminderAt && new Date(r.reminderAt).getTime() < tomorrowStartTs
+  ).length;
+  const planLeads = (data?.newLeads ?? []).length;
+
   const renderRentCard = (rent: Rent) => {
     const overdue = new Date(rent.endDate) < new Date();
     return (
@@ -1572,8 +1590,21 @@ export default function DispatchPage() {
                 Штрафы: {formatMoney(Number(rent.penaltiesTotal))}
               </p>
             )}
+            {rent.reminderAt && (
+              <p className={`text-xs mt-0.5 ${new Date(rent.reminderAt).getTime() < nowTs ? 'text-rose-400 font-medium' : 'text-amber-400'}`}>
+                ⏰ Задача до {formatDate(rent.reminderAt)}{rent.reminderNote ? ` — ${rent.reminderNote}` : ''}
+              </p>
+            )}
           </div>
           <div className="flex gap-2 shrink-0 flex-wrap justify-end items-start">
+            <button
+              type="button"
+              onClick={() => setRemRent(rent)}
+              title="Напоминание / задача"
+              className="px-2.5 py-1.5 bg-amber-700 hover:bg-amber-600 text-white rounded text-xs transition-colors"
+            >
+              ⏰
+            </button>
             <ContactLinks user={rent.user} />
             <a
               href={`/admin/documents?rentId=${rent.id}`}
@@ -1695,6 +1726,29 @@ export default function DispatchPage() {
             </a>
           ))}
         </nav>
+
+        {/* План на сегодня — виден владельцу и мастеру */}
+        <div className="mb-6 flex flex-wrap gap-3">
+          {[
+            { label: 'Возвраты сегодня', value: planReturnsToday, href: '#sec-returns', accent: 'text-blue-400', warn: false },
+            { label: 'Просрочки', value: planOverdue, href: '#sec-rents', accent: 'text-rose-400', warn: planOverdue > 0 },
+            { label: 'Задачи на сегодня', value: planTasks, href: '#sec-rents', accent: 'text-amber-400', warn: planTasks > 0 },
+            { label: 'Новые заявки', value: planLeads, href: '/admin/leads', accent: 'text-emerald-400', warn: false },
+          ].map((item) => (
+            <a
+              key={item.label}
+              href={item.href}
+              className={`flex items-baseline gap-2 rounded-xl border px-4 py-2.5 transition-colors ${
+                item.warn
+                  ? 'border-rose-800 bg-rose-950/30 hover:border-rose-600'
+                  : 'border-slate-800 bg-slate-900/50 hover:border-amber-500/60'
+              }`}
+            >
+              <span className={`text-xl font-bold ${item.accent}`}>{item.value}</span>
+              <span className="text-xs text-slate-400">{item.label}</span>
+            </a>
+          ))}
+        </div>
 
         {!isMaster && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
@@ -3226,6 +3280,15 @@ export default function DispatchPage() {
           busy={mileageBusy}
           onSubmit={submitBikeMileage}
           onCancel={() => !mileageBusy && setMileageBike(null)}
+        />
+      )}
+
+      {remRent && (
+        <ReminderModal
+          rent={remRent}
+          patchUrl={(id) => `/api/admin/rents/${id}`}
+          onDone={() => fetchDashboard()}
+          onClose={() => setRemRent(null)}
         />
       )}
 

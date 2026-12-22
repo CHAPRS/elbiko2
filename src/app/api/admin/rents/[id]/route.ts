@@ -56,6 +56,10 @@ export async function PATCH(
       discountType,
       discountValue,
       bundleBatteryIds,
+      reminderAt,
+      reminderNote,
+      reminded,
+      remindNote,
     } = body;
 
     const rent = await prisma.rent.findUnique({
@@ -524,6 +528,42 @@ export async function PATCH(
       paidTotalOut = Math.max(0, Math.round(paidSoFar * 100) / 100);
       debtOut = newDebt;
       penaltiesOut = penaltiesTotal;
+
+      // Задача-напоминание: reminderAt + текст; null/'' — снять задачу
+      if (reminderAt !== undefined) {
+        if (reminderAt === null || reminderAt === '') {
+          updateData.reminderAt = null;
+          updateData.reminderNote = null;
+        } else {
+          const d = new Date(reminderAt);
+          if (isNaN(d.getTime())) {
+            throw new Error('Некорректная дата напоминания');
+          }
+          updateData.reminderAt = d;
+          updateData.reminderNote =
+            typeof reminderNote === 'string' && reminderNote.trim()
+              ? reminderNote.trim()
+              : null;
+        }
+      }
+
+      // «Напомнил»: событие в журнал аренды (NOTE, не влияет на долг) + снятие задачи
+      if (reminded) {
+        updateData.lastRemindedAt = new Date();
+        updateData.reminderAt = null;
+        updateData.reminderNote = null;
+        await tx.rentTransaction.create({
+          data: {
+            rentId: id,
+            type: 'NOTE',
+            amount: 0,
+            comment:
+              typeof remindNote === 'string' && remindNote.trim()
+                ? remindNote.trim()
+                : 'Напоминание клиенту',
+          },
+        });
+      }
 
       const updated = await tx.rent.update({
         where: { id },

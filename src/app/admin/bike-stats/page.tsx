@@ -425,7 +425,12 @@ const monthLabel = (m: string) => {
                             {bike.externalId ? <span className="block text-xs text-slate-500">ID: {bike.externalId}</span> : null}
                           </td>
                           <td className="p-4 text-slate-300">{bike.rentCount}</td>
-                          <td className="p-4 text-slate-300">{bike.rentDays}</td>
+                          <td className="p-4 text-slate-300">
+                            {bike.rentDays}
+                            <span className={`block text-xs ${data.totalDays - bike.rentDays > data.totalDays * 0.5 ? 'text-rose-400' : 'text-slate-500'}`}>
+                              простой {Math.max(0, data.totalDays - bike.rentDays)} дн.
+                            </span>
+                          </td>
                           <td className="p-4 text-emerald-400 font-medium">{formatMoney(bike.revenue)}</td>
                           <td className="p-4">
                             {bike.expenseCount > 0 ? (

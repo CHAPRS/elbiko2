@@ -189,6 +189,9 @@ model Rent {
   status           String    @default("ACTIVE") // Статусы: "ACTIVE", "RETURNED", "COMPLETED", "CANCELLED", "OVERDUE"
   comment          String?   @db.Text // Комментарий менеджера
   debtDueDate      DateTime? // Планируемая дата погашения остатка долга (при частичной оплате)
+  reminderAt       DateTime? // Дедлайн задачи-напоминания (null — задачи нет)
+  reminderNote     String?   @db.Text // Текст задачи: «позвонить и написать»
+  lastRemindedAt   DateTime? // Последняя отметка «напомнил» (событие пишется в журнал как NOTE)
   basePrice        Decimal?  @db.Decimal(10, 2) // Ставка до скидки
   discountType     String?   // PERCENT | AMOUNT
   discountValue    Decimal?  @db.Decimal(10, 2) // % или ₽ в зависимости от типа
@@ -298,7 +301,7 @@ model Payment {
 model RentTransaction {
   id      Int     @id @default(autoincrement())
   rentId  Int
-  type    String  // PAYMENT, EXTEND, REFUND, PENALTY, DEPOSIT
+  type    String  // PAYMENT, EXTEND, REFUND, PENALTY, DEPOSIT, NOTE
   amount  Decimal @db.Decimal(10, 2)
   method  String? // CASH, SBP, CARD, TRANSFER
   comment String? @db.Text

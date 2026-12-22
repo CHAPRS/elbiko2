@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { MileagePrompt } from '@/components/admin/MileagePrompt';
 import { TxJournal } from '@/components/admin/TxJournal';
+import { ReminderModal } from '@/components/admin/ReminderModal';
 import { useAdminRole } from '@/lib/useAdminRole';
 
 interface Rent {
@@ -22,6 +23,9 @@ interface Rent {
   debt?: number;
   penaltiesTotal?: number;
   debtDueDate?: string | null;
+  reminderAt?: string | null;
+  reminderNote?: string | null;
+  lastRemindedAt?: string | null;
   user: {
     id: number;
     name: string;
@@ -57,6 +61,8 @@ export default function RentsPage() {
   const [rents, setRents] = useState<Rent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<string>('ALL');
+  const [search, setSearch] = useState('');
+  const [remRent, setRemRent] = useState<Rent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [extendRentId, setExtendRentId] = useState<number | null>(null);
@@ -510,24 +516,39 @@ export default function RentsPage() {
     return new Date(endDate) < new Date();
   };
 
+  // Поиск по имени/телефону/байку — подстрокой, регистр не важен
+  const searchTerms = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const visibleRents = searchTerms.length
+    ? rents.filter((r) =>
+        searchTerms.every((t) =>
+          [r.user.name, r.user.phone, r.bike.name, r.bike.externalId ?? '']
+            .some((v) => v.toLowerCase().includes(t))
+        )
+      )
+    : rents;
+
+  const daysOverdueCount = (rent: Rent) =>
+    Math.max(0, Math.floor((Date.now() - new Date(rent.endDate).getTime()) / (24 * 60 * 60 * 1000)));
+
   // Генерация строк таблицы
   const rentRows: React.ReactElement[] = [];
 
   if (isLoading) {
     rentRows.push(
       <tr key="loading" className="border-b border-slate-800">
-        <td colSpan={9} className="p-4 text-center text-slate-400">Загрузка данных...</td>
+        <td colSpan={10} className="p-4 text-center text-slate-400">Загрузка данных...</td>
       </tr>
     );
-  } else if (rents.length === 0) {
+  } else if (visibleRents.length === 0) {
     rentRows.push(
       <tr key="empty" className="border-b border-slate-800">
-        <td colSpan={9} className="p-4 text-center text-slate-400">Аренды не найдены</td>
+        <td colSpan={10} className="p-4 text-center text-slate-400">Аренды не найдены</td>
       </tr>
     );
   } else {
-    rents.forEach((rent) => {
+    visibleRents.forEach((rent) => {
       const overdue = isOverdue(rent.endDate, rent.status);
+      const daysOverdue = daysOverdueCount(rent);
       
       rentRows.push(
         <tr key={rent.id} className={`border-b border-slate-800 hover:bg-slate-900/50 transition-colors ${overdue ? 'bg-rose-950/20' : ''}`}>
@@ -548,6 +569,15 @@ export default function RentsPage() {
           </td>
           <td className="p-4 text-slate-300">{formatDate(rent.startDate)}</td>
           <td className="p-4 text-slate-300">{formatDate(rent.endDate)}</td>
+          <td className="p-4 text-center">
+            {rent.status === 'OVERDUE' || overdue ? (
+              <span className="text-xl font-bold text-rose-400">+{daysOverdue} дн.</span>
+            ) : ['ACTIVE'].includes(rent.status) ? (
+              <span className="text-sm text-slate-500">—</span>
+            ) : (
+              <span className="text-sm text-slate-600">·</span>
+            )}
+          </td>
           <td className="p-4">
             <span className="text-emerald-400 font-medium">{rent.totalPrice.toLocaleString()} ₽</span>
             {(rent.penaltiesTotal ?? 0) > 0 && (
@@ -569,17 +599,42 @@ export default function RentsPage() {
               {getStatusLabel(rent.status)}
             </span>
             {overdue && <span className="ml-2 text-xs text-rose-400">(Просрочена)</span>}
+            {rent.reminderAt && (
+              <span className={`block mt-1 text-xs ${new Date(rent.reminderAt).getTime() < Date.now() ? 'text-rose-400' : 'text-amber-400'}`}>
+                ⏰ {formatDate(rent.reminderAt)}{rent.reminderNote ? ` · ${rent.reminderNote}` : ''}
+              </span>
+            )}
+            {rent.lastRemindedAt && (
+              <span className="block mt-0.5 text-xs text-slate-600">
+                напоминалось {formatDate(rent.lastRemindedAt)}
+              </span>
+            )}
           </td>
           <td className="p-4 text-right space-x-1">
             {isMaster ? (
+              <>
+              <button
+                onClick={() => setRemRent(rent)}
+                className="px-2 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded text-xs transition-colors"
+              >
+                ⏰
+              </button>
               <a
                 href={`/admin/documents?rentId=${rent.id}`}
                 className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
               >
                 Док.
               </a>
+              </>
             ) : (
             <>
+            <button
+              onClick={() => setRemRent(rent)}
+              className="px-2 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded text-xs transition-colors"
+              title="Напоминание / задача"
+            >
+              ⏰
+            </button>
             <button
               onClick={() => handleEdit(rent)}
               className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
@@ -645,7 +700,7 @@ export default function RentsPage() {
                 </button>
               </>
             )}
-            {rent.status === 'ACTIVE' && (
+            {['ACTIVE', 'OVERDUE'].includes(rent.status) && (
               <button
                 onClick={() => handleReturn(rent)}
                 className="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded text-xs transition-colors"
@@ -688,6 +743,15 @@ export default function RentsPage() {
         )}
 
         {/* Фильтры */}
+        <div className="mb-4">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Поиск: имя, телефон, байк, ID байка..."
+            className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-lg px-4 py-2.5 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+          />
+        </div>
         <div className="mb-6 flex flex-wrap items-center gap-4">
           <button
             onClick={() => setFilter('ALL')}
@@ -748,6 +812,7 @@ export default function RentsPage() {
                 <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Велосипед</th>
                 <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Начало</th>
                 <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Окончание</th>
+                <th className="p-4 text-center text-xs font-semibold text-slate-400 uppercase tracking-wider">Просрочка</th>
                 <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Стоимость</th>
                 <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Статус</th>
                 <th className="p-4 text-right text-xs font-semibold text-slate-400 uppercase tracking-wider">Действия</th>
@@ -1299,6 +1364,15 @@ export default function RentsPage() {
             busy={statusSaving}
             onSubmit={submitStatusMileage}
             onCancel={() => !statusSaving && setPendingStatus(null)}
+          />
+        )}
+
+        {remRent && (
+          <ReminderModal
+            rent={remRent}
+            patchUrl={(id) => `/api/admin/rents/${id}`}
+            onDone={fetchRents}
+            onClose={() => setRemRent(null)}
           />
         )}
 

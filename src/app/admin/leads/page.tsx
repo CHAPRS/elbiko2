@@ -317,7 +317,7 @@ export default function LeadsPage() {
         </div>
 
         <div className="mb-6 flex gap-3 flex-wrap">
-          {FILTERS.map(({ value, label }) => (
+          {(isMaster ? FILTERS.filter(({ value }) => value === 'ALL' || value === 'NEW' || value === 'IN_PROGRESS') : FILTERS).map(({ value, label }) => (
             <button
               key={value}
               onClick={() => setFilter(value)}

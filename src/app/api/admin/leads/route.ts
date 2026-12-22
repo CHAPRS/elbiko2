@@ -17,7 +17,13 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
 
-    const where = status && leadStatus.safeParse(status).success ? { status } : {};
+    const where: any = {};
+    if (status && leadStatus.safeParse(status).success) where.status = status;
+
+    if (request.headers.get('x-admin-role') === 'MASTER') {
+      const allowed = ['NEW', 'IN_PROGRESS'];
+      where.status = allowed.includes(where.status) ? where.status : { in: allowed };
+    }
 
     const leads = await prisma.lead.findMany({
       where,

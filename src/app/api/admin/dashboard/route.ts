@@ -644,7 +644,7 @@ export async function GET(request: Request) {
         revenueByDay: [],
         topBikes: [],
         topClients: [],
-        timeline: [],
+        timeline: timeline.slice(0, 2),
         bikes,
         batteries,
         batteryRents: [],

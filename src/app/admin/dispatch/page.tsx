@@ -1685,7 +1685,7 @@ export default function DispatchPage() {
             ['#sec-timeline', 'Таймлайн'],
             ['#sec-finance', 'Финансы'],
             ['#sec-fleet', 'Парк'],
-          ].filter(([href]) => !isMaster || !['#sec-ops', '#sec-batteries', '#sec-timeline', '#sec-finance'].includes(href)).map(([href, label]) => (
+          ].filter(([href]) => !isMaster || !['#sec-ops', '#sec-batteries', '#sec-finance'].includes(href)).map(([href, label]) => (
             <a
               key={href}
               href={href}
@@ -2548,9 +2548,8 @@ export default function DispatchPage() {
           )}
         </div>
 
-        {!isMaster && (
         <section id="sec-timeline" className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 mb-8 scroll-mt-4">
-          <h2 className="text-lg font-semibold text-slate-200 mb-1">Таймлайн загруженности на 14 дней</h2>
+          <h2 className="text-lg font-semibold text-slate-200 mb-1">{isMaster ? 'Таймлайн: сегодня и завтра' : 'Таймлайн загруженности на 14 дней'}</h2>
           <p className="text-xs text-slate-500 mb-4">Нажмите на день, чтобы увидеть все планируемые возвраты</p>
           {loading ? (
             <p className="text-slate-400 text-sm">Загрузка...</p>
@@ -2653,7 +2652,6 @@ export default function DispatchPage() {
             </>
           )}
         </section>
-        )}
 
         {!isMaster && (
         <CollapsibleSection

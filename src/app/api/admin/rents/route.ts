@@ -18,6 +18,13 @@ export async function GET(request: Request) {
     if (userId) where.userId = Number(userId);
     if (bikeId) where.bikeId = Number(bikeId);
 
+    if (request.headers.get('x-admin-role') === 'MASTER') {
+      const allowed = ['ACTIVE', 'OVERDUE'];
+      where.status = typeof where.status === 'string' && allowed.includes(where.status)
+        ? where.status
+        : { in: allowed };
+    }
+
     await reconcileFleetStatuses();
 
     const rents = await prisma.rent.findMany({

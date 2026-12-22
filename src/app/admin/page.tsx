@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { BIKE_STATUSES, BIKE_STATUS_LABELS, BikeStatus } from '@/lib/bikeStatus';
+import { useAdminRole } from '@/lib/useAdminRole';
 
 interface Bike {
   id: number;
@@ -159,6 +160,8 @@ function formatDate(date: string): string {
 type HistoryTab = 'rents' | 'service' | 'parts';
 
 export default function AdminPage() {
+  const role = useAdminRole();
+  const isMaster = role === 'MASTER';
   const [bikes, setBikes] = useState<Bike[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -537,12 +540,14 @@ export default function AdminPage() {
                 Сервис
               </button>
             )}
-            <button
-              onClick={() => handleDeleteBike(bike.id)}
-              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-rose-400 border border-rose-900 rounded text-xs transition-colors"
-            >
-              Удалить
-            </button>
+            {!isMaster && (
+              <button
+                onClick={() => handleDeleteBike(bike.id)}
+                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-rose-400 border border-rose-900 rounded text-xs transition-colors"
+              >
+                Удалить
+              </button>
+            )}
           </td>
         </tr>
       );

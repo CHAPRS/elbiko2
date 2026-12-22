@@ -63,7 +63,6 @@ export default function RentsPage() {
   const [filter, setFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [remRent, setRemRent] = useState<Rent | null>(null);
-  const [menuRent, setMenuRent] = useState<{ rent: Rent; x: number; y: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [extendRentId, setExtendRentId] = useState<number | null>(null);
@@ -614,8 +613,8 @@ export default function RentsPage() {
               </span>
             )}
           </td>
-          <td className="p-4 text-right">
-            <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+          <td className="p-3 text-right">
+            <div className="flex flex-wrap items-center justify-end gap-1">
               <button
                 onClick={() => setRemRent(rent)}
                 className="px-1.5 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded text-[11px] transition-colors"
@@ -623,29 +622,23 @@ export default function RentsPage() {
               >
                 ⏰
               </button>
-              {!isMaster && ['ACTIVE', 'OVERDUE'].includes(rent.status) && (
+              {['ACTIVE', 'OVERDUE'].includes(rent.status) && (
                 <>
                   <button
                     onClick={() => openExtend(rent)}
                     className="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-[11px] transition-colors"
+                    title="Продлить аренду"
                   >
                     Продлить
                   </button>
                   <button
                     onClick={() => handleReturn(rent)}
-                    className="px-2 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-[11px] transition-colors"
+                    className="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded text-[11px] transition-colors"
+                    title="Принять возврат"
                   >
                     Вернуть
                   </button>
                 </>
-              )}
-              {!isMaster && (rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
-                <button
-                  onClick={() => openPay(rent)}
-                  className="px-2 py-1 bg-violet-600 hover:bg-violet-500 text-white rounded text-[11px] transition-colors"
-                >
-                  Оплата
-                </button>
               )}
               <a
                 href={`/admin/documents?rentId=${rent.id}`}
@@ -655,20 +648,72 @@ export default function RentsPage() {
                 Док.
               </a>
               {!isMaster && (
-                <button
-                  onClick={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setMenuRent(menuRent?.rent.id === rent.id ? null : { rent, x: r.right, y: r.bottom });
-                  }}
-                  className={`px-2 py-1 rounded text-[11px] transition-colors ${
-                    menuRent?.rent.id === rent.id
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-                  }`}
-                  title="Ещё действия"
-                >
-                  ⋯
-                </button>
+                <>
+                  <button
+                    onClick={() => handleEdit(rent)}
+                    className="px-1.5 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-[11px] transition-colors"
+                    title="Редактировать"
+                  >
+                    ✎
+                  </button>
+                  <select
+                    value={rent.status}
+                    onChange={(e) => handleStatusChange(rent.id, e.target.value)}
+                    className="bg-slate-800 border border-slate-700 rounded px-1 py-1 text-[11px] text-white"
+                    title="Статус аренды"
+                  >
+                    <option value="ACTIVE">Активна</option>
+                    <option value="RETURNED">Возвращена</option>
+                    <option value="COMPLETED">Завершена</option>
+                    <option value="CANCELLED">Отменена</option>
+                    <option value="OVERDUE">Просрочена</option>
+                  </select>
+                  {(rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
+                    <button
+                      onClick={() => openPay(rent)}
+                      className="px-2 py-1 bg-violet-600 hover:bg-violet-500 text-white rounded text-[11px] transition-colors"
+                      title="Внести оплату"
+                    >
+                      Оплата
+                    </button>
+                  )}
+                  <button
+                    onClick={() => openPenalty(rent)}
+                    className="px-1.5 py-1 bg-orange-700 hover:bg-orange-600 text-white rounded text-[11px] transition-colors"
+                    title="Штраф"
+                  >
+                    ⚠
+                  </button>
+                  {(!rent.payment || rent.payment.status !== 'COMPLETED') && (
+                    <>
+                      <select
+                        value={paymentMethods[rent.id] || 'CASH'}
+                        onChange={(e) => setPaymentMethods({ ...paymentMethods, [rent.id]: e.target.value })}
+                        className="bg-slate-800 border border-slate-700 rounded px-1 py-1 text-[11px] text-white"
+                        title="Способ оплаты"
+                      >
+                        <option value="CASH">Нал</option>
+                        <option value="SBP">СБП</option>
+                        <option value="CARD">Карта</option>
+                        <option value="TRANSFER">Перевод</option>
+                      </select>
+                      <button
+                        onClick={() => handlePayment(rent.id, paymentMethods[rent.id] || 'CASH')}
+                        className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] transition-colors"
+                        title="Отметить платёж оплаченным"
+                      >
+                        ₽✓
+                      </button>
+                    </>
+                  )}
+                  <button
+                    onClick={() => handleDelete(rent.id)}
+                    className="px-1.5 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-[11px] transition-colors"
+                    title="Удалить аренду"
+                  >
+                    ✕
+                  </button>
+                </>
               )}
             </div>
           </td>
@@ -1329,70 +1374,6 @@ export default function RentsPage() {
             onDone={fetchRents}
             onClose={() => setRemRent(null)}
           />
-        )}
-
-        {/* Меню «⋯» вторичных действий по аренде — fixed, чтобы не резало overflow таблицы */}
-        {menuRent && (
-          <>
-            <div className="fixed inset-0 z-30" onClick={() => setMenuRent(null)} />
-            <div
-              className="fixed z-40 w-60 rounded-lg border border-slate-700 bg-slate-900 p-2 shadow-2xl space-y-1"
-              style={{ top: menuRent.y + 4, right: `calc(100vw - ${menuRent.x}px)` }}
-            >
-              <button
-                onClick={() => { const r = menuRent.rent; setMenuRent(null); handleEdit(r); }}
-                className="w-full px-2 py-1.5 rounded text-left text-xs text-slate-200 hover:bg-slate-800 transition-colors"
-              >
-                ✎ Редактировать
-              </button>
-              <div className="flex items-center gap-2 px-2 py-1">
-                <span className="text-[10px] text-slate-500 shrink-0">Статус:</span>
-                <select
-                  value={menuRent.rent.status}
-                  onChange={(e) => { const r = menuRent.rent; setMenuRent(null); handleStatusChange(r.id, e.target.value); }}
-                  className="flex-1 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white"
-                >
-                  <option value="ACTIVE">Активна</option>
-                  <option value="RETURNED">Возвращена</option>
-                  <option value="COMPLETED">Завершена</option>
-                  <option value="CANCELLED">Отменена</option>
-                  <option value="OVERDUE">Просрочена</option>
-                </select>
-              </div>
-              <button
-                onClick={() => { const r = menuRent.rent; setMenuRent(null); openPenalty(r); }}
-                className="w-full px-2 py-1.5 rounded text-left text-xs text-orange-300 hover:bg-slate-800 transition-colors"
-              >
-                ⚠ Штраф
-              </button>
-              {(!menuRent.rent.payment || menuRent.rent.payment.status !== 'COMPLETED') && (
-                <div className="flex items-center gap-1 px-1 py-1">
-                  <select
-                    value={paymentMethods[menuRent.rent.id] || 'CASH'}
-                    onChange={(e) => setPaymentMethods({ ...paymentMethods, [menuRent.rent.id]: e.target.value })}
-                    className="flex-1 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white"
-                  >
-                    <option value="CASH">Наличные</option>
-                    <option value="SBP">СБП</option>
-                    <option value="CARD">Карта</option>
-                    <option value="TRANSFER">Перевод</option>
-                  </select>
-                  <button
-                    onClick={() => { const r = menuRent.rent; setMenuRent(null); handlePayment(r.id, paymentMethods[r.id] || 'CASH'); }}
-                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] transition-colors"
-                  >
-                    Оплатить
-                  </button>
-                </div>
-              )}
-              <button
-                onClick={() => { const r = menuRent.rent; setMenuRent(null); handleDelete(r.id); }}
-                className="w-full px-2 py-1.5 rounded text-left text-xs text-rose-300 hover:bg-slate-800 transition-colors"
-              >
-                ✕ Удалить
-              </button>
-            </div>
-          </>
         )}
 
         {/* Статистика */}

@@ -511,6 +511,14 @@ export default function RentsPage() {
     });
   };
 
+  const formatDateShort = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      year: '2-digit',
+    });
+  };
+
   const isOverdue = (endDate: string, status: string) => {
     if (status !== 'ACTIVE') return false;
     return new Date(endDate) < new Date();
@@ -536,13 +544,13 @@ export default function RentsPage() {
   if (isLoading) {
     rentRows.push(
       <tr key="loading" className="border-b border-slate-800">
-        <td colSpan={10} className="p-4 text-center text-slate-400">Загрузка данных...</td>
+        <td colSpan={8} className="p-4 text-center text-slate-400">Загрузка данных...</td>
       </tr>
     );
   } else if (visibleRents.length === 0) {
     rentRows.push(
       <tr key="empty" className="border-b border-slate-800">
-        <td colSpan={10} className="p-4 text-center text-slate-400">Аренды не найдены</td>
+        <td colSpan={8} className="p-4 text-center text-slate-400">Аренды не найдены</td>
       </tr>
     );
   } else {
@@ -552,14 +560,14 @@ export default function RentsPage() {
       
       rentRows.push(
         <tr key={rent.id} className={`border-b border-slate-800 hover:bg-slate-900/50 transition-colors ${overdue ? 'bg-rose-950/20' : ''}`}>
-          <td className="p-4 font-medium text-white">{rent.id}</td>
-          <td className="p-4 text-white">
-            <a href={`/admin/clients/${rent.user.id}`} className="hover:text-cyan-400 transition-colors">
+          <td className="px-3 py-2 font-medium text-white">{rent.id}</td>
+          <td className="px-3 py-2 text-white">
+            <a href={`/admin/clients/${rent.user.id}`} className="hover:text-cyan-400 transition-colors leading-tight">
               {rent.user.name}
             </a>
+            <span className="block text-xs text-slate-400">{rent.user.phone}</span>
           </td>
-          <td className="p-4 text-slate-300">{rent.user.phone}</td>
-          <td className="p-4 text-slate-300">
+          <td className="px-3 py-2 text-slate-300">
             {rent.bike.name}{rent.bike.externalId ? ` (ID: ${rent.bike.externalId})` : ''}
             {(rent.bundleBatteries?.length ?? 0) > 0 && (
               <span className="block text-xs text-amber-400">
@@ -567,9 +575,11 @@ export default function RentsPage() {
               </span>
             )}
           </td>
-          <td className="p-4 text-slate-300">{formatDate(rent.startDate)}</td>
-          <td className="p-4 text-slate-300">{formatDate(rent.endDate)}</td>
-          <td className="p-4 text-center">
+          <td className="px-3 py-2 text-slate-300 text-xs leading-5 whitespace-nowrap">
+            {formatDateShort(rent.startDate)}
+            <span className="block text-slate-500">→ {formatDateShort(rent.endDate)}</span>
+          </td>
+          <td className="px-3 py-2 text-center">
             {rent.status === 'OVERDUE' || overdue ? (
               <span className="text-xl font-bold text-rose-400">+{daysOverdue} дн.</span>
             ) : ['ACTIVE'].includes(rent.status) ? (
@@ -578,7 +588,7 @@ export default function RentsPage() {
               <span className="text-sm text-slate-600">·</span>
             )}
           </td>
-          <td className="p-4">
+          <td className="px-3 py-2">
             <span className="text-emerald-400 font-medium">{rent.totalPrice.toLocaleString()} ₽</span>
             {(rent.penaltiesTotal ?? 0) > 0 && (
               <span className="block text-xs text-orange-400">
@@ -594,7 +604,7 @@ export default function RentsPage() {
               <span className="block text-xs text-slate-500">оплачено</span>
             ) : null}
           </td>
-          <td className="p-4 text-sm">
+          <td className="px-3 py-2 text-sm">
             <span className={`px-2 py-1 rounded text-xs ${getStatusBadge(rent.status)}`}>
               {getStatusLabel(rent.status)}
             </span>
@@ -610,7 +620,8 @@ export default function RentsPage() {
               </span>
             )}
           </td>
-          <td className="p-4 text-right space-x-1">
+          <td className="px-3 py-2 text-right">
+            <div className="flex flex-wrap items-center justify-end gap-1">
             {isMaster ? (
               <>
               <button
@@ -716,6 +727,7 @@ export default function RentsPage() {
             </button>
             </>
             )}
+            </div>
           </td>
         </tr>
       );
@@ -806,16 +818,14 @@ export default function RentsPage() {
           <table className="w-full">
             <thead>
               <tr className="border-b border-slate-800 bg-slate-900/80">
-                <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">ID</th>
-                <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Клиент</th>
-                <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Телефон</th>
-                <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Велосипед</th>
-                <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Начало</th>
-                <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Окончание</th>
-                <th className="p-4 text-center text-xs font-semibold text-slate-400 uppercase tracking-wider">Просрочка</th>
-                <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Стоимость</th>
-                <th className="p-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Статус</th>
-                <th className="p-4 text-right text-xs font-semibold text-slate-400 uppercase tracking-wider">Действия</th>
+                <th className="px-3 py-2 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">ID</th>
+                <th className="px-3 py-2 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Клиент</th>
+                <th className="px-3 py-2 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Велосипед</th>
+                <th className="px-3 py-2 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Период</th>
+                <th className="px-3 py-2 text-center text-xs font-semibold text-slate-400 uppercase tracking-wider">Просрочка</th>
+                <th className="px-3 py-2 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Стоимость</th>
+                <th className="px-3 py-2 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Статус</th>
+                <th className="px-3 py-2 text-right text-xs font-semibold text-slate-400 uppercase tracking-wider">Действия</th>
               </tr>
             </thead>
             <tbody>

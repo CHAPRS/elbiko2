@@ -559,14 +559,11 @@ export default function RentsPage() {
             </a>
           </td>
           <td className="p-4 text-slate-300">{rent.user.phone}</td>
-          <td className="p-4 text-slate-300 whitespace-nowrap">
+          <td className="p-4 text-slate-300">
             {rent.bike.name}{rent.bike.externalId ? ` (ID: ${rent.bike.externalId})` : ''}
             {(rent.bundleBatteries?.length ?? 0) > 0 && (
-              <span
-                className="ml-1.5 px-1.5 py-0.5 rounded text-[11px] text-amber-400 bg-amber-950/50 border border-amber-800/60 align-middle"
-                title={rent.bundleBatteries!.map((b) => `АКБ: ${b.name}`).join(', ')}
-              >
-                🔋×{rent.bundleBatteries!.length}
+              <span className="block text-xs text-amber-400">
+                + АКБ: {rent.bundleBatteries!.map((b) => b.name).join(', ')}
               </span>
             )}
           </td>
@@ -613,109 +610,112 @@ export default function RentsPage() {
               </span>
             )}
           </td>
-          <td className="p-3 text-right">
-            <div className="flex flex-wrap items-center justify-end gap-1">
+          <td className="p-4 text-right space-x-1">
+            {isMaster ? (
+              <>
               <button
                 onClick={() => setRemRent(rent)}
-                className="px-1.5 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded text-[11px] transition-colors"
-                title="Напоминание / задача"
+                className="px-2 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded text-xs transition-colors"
               >
                 ⏰
               </button>
-              {['ACTIVE', 'OVERDUE'].includes(rent.status) && (
-                <>
-                  <button
-                    onClick={() => openExtend(rent)}
-                    className="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-[11px] transition-colors"
-                    title="Продлить аренду"
-                  >
-                    Продлить
-                  </button>
-                  <button
-                    onClick={() => handleReturn(rent)}
-                    className="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded text-[11px] transition-colors"
-                    title="Принять возврат"
-                  >
-                    Вернуть
-                  </button>
-                </>
-              )}
               <a
                 href={`/admin/documents?rentId=${rent.id}`}
-                className="px-1.5 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-[11px] transition-colors"
-                title="Документы"
+                className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
               >
                 Док.
               </a>
-              {!isMaster && (
-                <>
-                  <button
-                    onClick={() => handleEdit(rent)}
-                    className="px-1.5 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-[11px] transition-colors"
-                    title="Редактировать"
-                  >
-                    ✎
-                  </button>
-                  <select
-                    value={rent.status}
-                    onChange={(e) => handleStatusChange(rent.id, e.target.value)}
-                    className="bg-slate-800 border border-slate-700 rounded px-1 py-1 text-[11px] text-white"
-                    title="Статус аренды"
-                  >
-                    <option value="ACTIVE">Активна</option>
-                    <option value="RETURNED">Возвращена</option>
-                    <option value="COMPLETED">Завершена</option>
-                    <option value="CANCELLED">Отменена</option>
-                    <option value="OVERDUE">Просрочена</option>
-                  </select>
-                  {(rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
-                    <button
-                      onClick={() => openPay(rent)}
-                      className="px-2 py-1 bg-violet-600 hover:bg-violet-500 text-white rounded text-[11px] transition-colors"
-                      title="Внести оплату"
-                    >
-                      Оплата
-                    </button>
-                  )}
-                  <button
-                    onClick={() => openPenalty(rent)}
-                    className="px-1.5 py-1 bg-orange-700 hover:bg-orange-600 text-white rounded text-[11px] transition-colors"
-                    title="Штраф"
-                  >
-                    ⚠
-                  </button>
-                  {(!rent.payment || rent.payment.status !== 'COMPLETED') && (
-                    <>
-                      <select
-                        value={paymentMethods[rent.id] || 'CASH'}
-                        onChange={(e) => setPaymentMethods({ ...paymentMethods, [rent.id]: e.target.value })}
-                        className="bg-slate-800 border border-slate-700 rounded px-1 py-1 text-[11px] text-white"
-                        title="Способ оплаты"
-                      >
-                        <option value="CASH">Нал</option>
-                        <option value="SBP">СБП</option>
-                        <option value="CARD">Карта</option>
-                        <option value="TRANSFER">Перевод</option>
-                      </select>
-                      <button
-                        onClick={() => handlePayment(rent.id, paymentMethods[rent.id] || 'CASH')}
-                        className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] transition-colors"
-                        title="Отметить платёж оплаченным"
-                      >
-                        ₽✓
-                      </button>
-                    </>
-                  )}
-                  <button
-                    onClick={() => handleDelete(rent.id)}
-                    className="px-1.5 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-[11px] transition-colors"
-                    title="Удалить аренду"
-                  >
-                    ✕
-                  </button>
-                </>
-              )}
-            </div>
+              </>
+            ) : (
+            <>
+            <button
+              onClick={() => setRemRent(rent)}
+              className="px-2 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded text-xs transition-colors"
+              title="Напоминание / задача"
+            >
+              ⏰
+            </button>
+            <button
+              onClick={() => handleEdit(rent)}
+              className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
+            >
+              Ред.
+            </button>
+            <select
+              value={rent.status}
+              onChange={(e) => handleStatusChange(rent.id, e.target.value)}
+              className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+            >
+              <option value="ACTIVE">Активна</option>
+              <option value="RETURNED">Возвращена</option>
+              <option value="COMPLETED">Завершена</option>
+              <option value="CANCELLED">Отменена</option>
+              <option value="OVERDUE">Просрочена</option>
+            </select>
+            {['ACTIVE', 'OVERDUE'].includes(rent.status) && (
+              <button
+                onClick={() => openExtend(rent)}
+                className="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-xs transition-colors"
+              >
+                Продлить
+              </button>
+            )}
+            {(rent.debt ?? 0) > 0 && ((rent.paidTotal ?? 0) > 0 || Boolean(rent.debtDueDate) || (rent.penaltiesTotal ?? 0) > 0) && (
+              <button
+                onClick={() => openPay(rent)}
+                className="px-2 py-1 bg-violet-600 hover:bg-violet-500 text-white rounded text-xs transition-colors"
+              >
+                + Оплата
+              </button>
+            )}
+            <button
+              onClick={() => openPenalty(rent)}
+              className="px-2 py-1 bg-orange-700 hover:bg-orange-600 text-white rounded text-xs transition-colors"
+            >
+              Штраф
+            </button>
+            <a
+              href={`/admin/documents?rentId=${rent.id}`}
+              className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs transition-colors"
+            >
+              Док.
+            </a>
+            {(!rent.payment || rent.payment.status !== 'COMPLETED') && (
+              <>
+                <select
+                  value={paymentMethods[rent.id] || 'CASH'}
+                  onChange={(e) => setPaymentMethods({ ...paymentMethods, [rent.id]: e.target.value })}
+                  className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+                >
+                  <option value="CASH">Наличные</option>
+                  <option value="SBP">СБП</option>
+                  <option value="CARD">Карта</option>
+                  <option value="TRANSFER">Перевод</option>
+                </select>
+                <button
+                  onClick={() => handlePayment(rent.id, paymentMethods[rent.id] || 'CASH')}
+                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs transition-colors"
+                >
+                  Оплатить
+                </button>
+              </>
+            )}
+            {['ACTIVE', 'OVERDUE'].includes(rent.status) && (
+              <button
+                onClick={() => handleReturn(rent)}
+                className="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded text-xs transition-colors"
+              >
+                Вернуть
+              </button>
+            )}
+            <button
+              onClick={() => handleDelete(rent.id)}
+              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded text-xs transition-colors"
+            >
+              Удалить
+            </button>
+            </>
+            )}
           </td>
         </tr>
       );

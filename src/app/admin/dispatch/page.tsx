@@ -1209,7 +1209,7 @@ export default function DispatchPage() {
         name: rent.user.name,
         phone: rent.user.phone,
         target: rent.bike.name + (rent.bike.externalId ? ` (ID: ${rent.bike.externalId})` : ''),
-        amount: (rent.debt ?? 0) > 0 ? Number(rent.debt) : Number(rent.totalPrice) || 0,
+        amount: Number(rent.debt ?? 0),
         dueDate: rent.endDate,
         daysOverdue: Math.floor((nowTs - new Date(rent.endDate).getTime()) / DAY_MS),
       });
@@ -1252,7 +1252,7 @@ export default function DispatchPage() {
         name: rent.user.name,
         phone: rent.user.phone,
         target: `АКБ ${rent.battery.name}`,
-        amount: (rent.debt ?? 0) > 0 ? Number(rent.debt) : Number(rent.totalPrice) || 0,
+        amount: Number(rent.debt ?? 0),
         dueDate: rent.endDate,
         daysOverdue: Math.floor((nowTs - new Date(rent.endDate).getTime()) / DAY_MS),
       });
@@ -1840,7 +1840,7 @@ export default function DispatchPage() {
                   key={d.key}
                   className="px-2.5 py-1 rounded-lg bg-rose-950/40 border border-rose-900/60 text-xs text-rose-200"
                 >
-                  {d.name} · {d.notOverdue ? formatMoney(d.amount) : `${d.daysOverdue} дн. · ${formatMoney(d.amount)}`}
+                  {d.name} · {d.amount > 0 ? (d.notOverdue ? formatMoney(d.amount) : `${d.daysOverdue} дн. · ${formatMoney(d.amount)}`) : `${d.daysOverdue} дн. · оплачено`}
                 </span>
               ))}
               {debtors.length > 5 && (
@@ -1891,8 +1891,10 @@ export default function DispatchPage() {
                           <td className="py-2.5 pr-4 text-rose-400 font-medium whitespace-nowrap">
                             {d.notOverdue ? '—' : `${d.daysOverdue} дн.`}
                           </td>
-                          <td className="py-2.5 text-right text-rose-300 font-semibold whitespace-nowrap">
-                            {formatMoney(d.amount)}
+                          <td className="py-2.5 text-right font-semibold whitespace-nowrap">
+                            {d.amount > 0
+                              ? <span className="text-rose-300">{formatMoney(d.amount)}</span>
+                              : <span className="text-slate-500 font-normal">оплачено</span>}
                           </td>
                         </tr>
                       ))}

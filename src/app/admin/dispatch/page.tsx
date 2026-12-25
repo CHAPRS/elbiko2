@@ -364,6 +364,7 @@ export default function DispatchPage() {
   const [clientsList, setClientsList] = useState<{ id: number; name: string; phone: string }[]>([]);
   const [debtPayId, setDebtPayId] = useState<number | null>(null);
   const [debtPayMethod, setDebtPayMethod] = useState('CASH');
+  const [debtPayWorkerId, setDebtPayWorkerId] = useState('');
   const [serviceWorkerId, setServiceWorkerId] = useState('');
 
   useEffect(() => {
@@ -975,6 +976,7 @@ export default function DispatchPage() {
         body: JSON.stringify({
           debtPaidAt: new Date().toISOString(),
           method: debtPayMethod || 'CASH',
+          ...(debtPayWorkerId ? { workerId: Number(debtPayWorkerId) } : {}),
         }),
       });
       const json = await res.json();
@@ -1042,6 +1044,19 @@ export default function DispatchPage() {
         {unpaidDebt && !isMaster && (
           debtPayId === tx.id ? (
             <span className="flex items-center gap-1">
+              {tx.workerId == null && workersList.length > 0 && (
+                <select
+                  value={debtPayWorkerId}
+                  onChange={(e) => setDebtPayWorkerId(e.target.value)}
+                  className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-slate-200"
+                  title="Работник — кому начислить премию"
+                >
+                  <option value="">— премия: без работника —</option>
+                  {workersList.map((w) => (
+                    <option key={w.id} value={w.id}>{w.name}</option>
+                  ))}
+                </select>
+              )}
               <select
                 value={debtPayMethod}
                 onChange={(e) => setDebtPayMethod(e.target.value)}
@@ -1070,7 +1085,7 @@ export default function DispatchPage() {
           ) : (
             <button
               type="button"
-              onClick={() => { setDebtPayId(tx.id); setDebtPayMethod('CASH'); }}
+              onClick={() => { setDebtPayId(tx.id); setDebtPayMethod('CASH'); setDebtPayWorkerId(''); }}
               className="px-2 py-1 bg-emerald-900/60 hover:bg-emerald-800 text-emerald-300 rounded text-xs transition-colors"
             >
               Оплата получена

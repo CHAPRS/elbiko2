@@ -27,17 +27,26 @@ export async function PATCH(
     }
 
     const fields = parsed.data;
+    const isMaster = request.headers.get('x-admin-role') === 'MASTER';
 
     // MASTER не может закрывать долги и менять финансовые поля записи
     if (
-      request.headers.get('x-admin-role') === 'MASTER' &&
+      isMaster &&
       (fields.debtPaidAt !== undefined ||
         fields.isDebt !== undefined ||
         fields.partsAmount !== undefined ||
         fields.userId !== undefined ||
+        fields.workerId !== undefined ||
+        fields.commissionPct !== undefined ||
+        fields.commissionAmount !== undefined ||
         fields.kind === 'INCOME')
     ) {
       return NextResponse.json({ error: 'Недостаточно прав' }, { status: 403 });
+    }
+
+    const existing = await prisma.miscTransaction.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ error: 'Операция не найдена' }, { status: 404 });
     }
 
     if (fields.bikeId) {
@@ -72,6 +81,79 @@ export async function PATCH(
       updateData.user = fields.userId
         ? { connect: { id: fields.userId } }
         : { disconnect: true };
+    }
+
+    // Комиссия работника: база = amount − partsAmount.
+    // 1) workerId передан: привязка/отвязка + пересчёт комиссии.
+    // 2) workerId не передан, но работник уже привязан: точечная правка
+    //    % / суммы или пересчёт при изменении amount/partsAmount.
+    // 3) Закрытие долга (debtPaidAt): работник есть, комиссии нет —
+    //    доначисляем премию по ставке работника при получении денег.
+    const effectiveWorkerId =
+      fields.workerId !== undefined ? fields.workerId : existing.workerId;
+    const effectiveAmount =
+      fields.amount !== undefined ? fields.amount : Number(existing.amount);
+    const effectiveParts =
+      fields.partsAmount !== undefined
+        ? (fields.partsAmount ?? 0)
+        : Number(existing.partsAmount ?? 0);
+    const commissionBase = Math.max(0, effectiveAmount - effectiveParts);
+
+    if (fields.workerId !== undefined) {
+      if (!fields.workerId) {
+        updateData.worker = { disconnect: true };
+        updateData.commissionPct = null;
+        updateData.commissionAmount = null;
+      } else {
+        const worker = await prisma.worker.findUnique({
+          where: { id: fields.workerId },
+        });
+        if (!worker) {
+          return NextResponse.json({ error: 'Работник не найден' }, { status: 404 });
+        }
+        const pct =
+          fields.commissionPct != null
+            ? fields.commissionPct
+            : Number(worker.commissionPct);
+        const amount =
+          fields.commissionAmount != null
+            ? fields.commissionAmount
+            : Math.round(commissionBase * pct) / 100;
+        updateData.worker = { connect: { id: fields.workerId } };
+        updateData.commissionPct = pct;
+        updateData.commissionAmount = amount;
+      }
+    } else if (effectiveWorkerId) {
+      if (fields.commissionPct !== undefined) {
+        updateData.commissionPct = fields.commissionPct;
+      }
+      if (fields.commissionAmount !== undefined) {
+        updateData.commissionAmount = fields.commissionAmount;
+      } else if (
+        fields.amount !== undefined ||
+        fields.partsAmount !== undefined
+      ) {
+        const pct =
+          fields.commissionPct != null
+            ? fields.commissionPct
+            : Number(existing.commissionPct ?? 0);
+        updateData.commissionAmount = Math.round(commissionBase * pct) / 100;
+      }
+      // Закрытие долга: премия не была начислена — доначисляем по ставке работника
+      if (
+        fields.debtPaidAt &&
+        existing.commissionAmount == null &&
+        updateData.commissionAmount === undefined
+      ) {
+        const worker = await prisma.worker.findUnique({
+          where: { id: effectiveWorkerId },
+        });
+        if (worker) {
+          const pct = Number(existing.commissionPct ?? worker.commissionPct);
+          updateData.commissionPct = existing.commissionPct ?? Number(worker.commissionPct);
+          updateData.commissionAmount = Math.round(commissionBase * pct) / 100;
+        }
+      }
     }
 
     const item = await prisma.miscTransaction.update({

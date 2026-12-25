@@ -128,6 +128,10 @@ export const updateMiscTransactionSchema = z.object({
   bikeId: z.number().int().positive().optional().nullable(),
   comment: z.string().max(1000).optional().nullable(),
   createdAt: z.coerce.date().optional().nullable(),
+  // Комиссия работника за ремонт
+  workerId: z.number().int().positive().optional().nullable(),
+  commissionPct: z.number().finite().min(0).max(100).optional().nullable(),
+  commissionAmount: z.number().finite().min(0).max(10000000).optional().nullable(),
   // Ремонт за счёт клиента / закрытие долга
   partsAmount: z.number().finite().min(0).max(10000000).optional().nullable(),
   isDebt: z.boolean().optional(),
